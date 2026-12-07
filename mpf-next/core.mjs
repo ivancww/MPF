@@ -45,8 +45,19 @@ export function validateDataset(d) {
 }
 export function sortedFunds(funds, {provider='',category='',risk='',period='1',type='annualized',sort='return'}={}) {
   return funds.filter(f=>(!provider||f.providerId===provider)&&(!category||f.category===category)&&(!risk||f.simplifiedRisk===risk)).slice().sort((a,b)=>{
-    const x=sort==='fer'?a.fer:a.returns?.[type]?.[period], y=sort==='fer'?b.fer:b.returns?.[type]?.[period];
+    const value=f=>['1m','3m'].includes(period)?(f.shortTermVerified===true?f.shortTerm?.[period]:null):f.returns?.[type]?.[period]; const x=sort==='fer'?a.fer:value(a), y=sort==='fer'?b.fer:value(b);
     if(x==null&&y==null) return a.name.localeCompare(b.name,'zh-HK'); if(x==null)return 1;if(y==null)return -1;
     return sort==='fer'?x-y:y-x;
   });
+}
+
+// Only independently verified total-return-adjusted observations are eligible.
+export function shortReturn(latest, earlier, months) {
+  if (![1,3].includes(months)||!latest||!earlier) return null;
+  if(latest.adjustmentVerified!==true||earlier.adjustmentVerified!==true||!latest.methodologyId||latest.methodologyId!==earlier.methodologyId||!latest.fundKey||latest.fundKey!==earlier.fundKey||!latest.currency||latest.currency!==earlier.currency) return null;
+  if(!Number.isFinite(latest.price)||!Number.isFinite(earlier.price)||latest.price<=0||earlier.price<=0)return null;
+  for(const x of [latest,earlier]){if(!/^\d{4}-\d{2}-\d{2}$/.test(x.date||''))return null;const d=new Date(x.date+'T00:00:00Z');if(Number.isNaN(d.valueOf())||d.toISOString().slice(0,10)!==x.date)return null;}
+  const [ly,lm]=latest.date.split('-').map(Number),[ey,em]=earlier.date.split('-').map(Number);
+  if((ly-ey)*12+lm-em!==months)return null;
+  return (latest.price/earlier.price-1)*100;
 }
