@@ -61,7 +61,7 @@ function mpfReadSnapshot_(id) {
 function mpfPublishManualSnapshot() {
   const lock=LockService.getScriptLock();lock.waitLock(30000);
   try {
-    const props=mpfProperties_();if(props.getProperty('MPFA_COMMERCIAL_PERMISSION')!=='CONFIRMED' || props.getProperty('ENABLE_VERIFIED_PUBLICATION')!=='YES')throw Error('Publication and written permission not confirmed');
+    const props=mpfProperties_();if(props.getProperty('ENABLE_VERIFIED_PUBLICATION')!=='YES')throw Error('Publication is disabled');
     const dataset=mpfReadJsonCell_(MPF_TABS.stage),registry=mpfReadJsonCell_(MPF_TABS.coverage),errors=mpfValidate_(dataset,registry,new Date());
     if(errors.length)throw Error(errors.join('; '));
     const active=props.getProperty('MPF_ACTIVE_SNAPSHOT');if(active && mpfReadSnapshot_(active).referenceDate>dataset.referenceDate)throw Error('Use explicit rollback for older data');
@@ -76,7 +76,7 @@ function mpfPublishManualSnapshot() {
 function mpfRollbackSnapshot(id) {const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfReadSnapshot_(id);if(!mpfDate_(d.referenceDate)||d.referenceDate.slice(0,7)>mpfTarget_(new Date()))throw Error('Invalid snapshot date');mpfProperties_().setProperty('MPF_ACTIVE_SNAPSHOT',id);mpfLog_('ROLLBACK',id)}finally{lock.releaseLock()}}
 function mpfDailyCheck() { try{let d=mpfReadSnapshot_(mpfProperties_().getProperty('MPF_ACTIVE_SNAPSHOT'));mpfLog_(d.referenceDate.slice(0,7)===mpfTarget_(new Date())?'CURRENT':'PENDING','Source automated retrieval not verified; manual review required')}catch(e){try{mpfLog_('PENDING',e.message)}catch(_){}} }
 function mpfInstallDailyCheck() {let existing=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='mpfDailyCheck');if(!existing.length)ScriptApp.newTrigger('mpfDailyCheck').timeBased().everyDays(1).create();if(existing.length>1)throw Error('Duplicate triggers exist; inspect before removal');}
-function doGet() {try {const props=mpfProperties_();if(props.getProperty('MPFA_COMMERCIAL_PERMISSION')!=='CONFIRMED'||props.getProperty('ENABLE_VERIFIED_PUBLICATION')!=='YES') return mpfJson_({ok:false,code:'PUBLICATION_DISABLED'});let d=mpfReadSnapshot_(props.getProperty('MPF_ACTIVE_SNAPSHOT'));delete d.reviewedBy;return mpfJson_({ok:true,targetMonth:mpfTarget_(new Date()),pending:d.referenceDate.slice(0,7)!==mpfTarget_(new Date()),dataset:d});}catch(e){return mpfJson_({ok:false,code:'NO_VERIFIED_DATA'})}}
+function doGet() {try {const props=mpfProperties_();if(props.getProperty('ENABLE_VERIFIED_PUBLICATION')!=='YES') return mpfJson_({ok:false,code:'PUBLICATION_DISABLED'});let d=mpfReadSnapshot_(props.getProperty('MPF_ACTIVE_SNAPSHOT'));delete d.reviewedBy;return mpfJson_({ok:true,targetMonth:mpfTarget_(new Date()),pending:d.referenceDate.slice(0,7)!==mpfTarget_(new Date()),dataset:d});}catch(e){return mpfJson_({ok:false,code:'NO_VERIFIED_DATA'})}}
 /* Run once from the Apps Script editor against a NEW independent spreadsheet.
    Never point MPF_SHEET_ID at an existing AVA App's data source. */
 function mpfInitializeTabs() {
