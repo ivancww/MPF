@@ -56,6 +56,8 @@ export function shortReturn(latest, earlier, months) {
   if (![1,3].includes(months)||!latest||!earlier) return null;
   if(latest.adjustmentVerified!==true||earlier.adjustmentVerified!==true||!latest.methodologyId||latest.methodologyId!==earlier.methodologyId||!latest.fundKey||latest.fundKey!==earlier.fundKey||!latest.currency||latest.currency!==earlier.currency) return null;
   if(!Number.isFinite(latest.price)||!Number.isFinite(earlier.price)||latest.price<=0||earlier.price<=0)return null;
+  if(!Object.hasOwn(latest,'fundClassId')||!Object.hasOwn(earlier,'fundClassId')||latest.fundClassId!==earlier.fundClassId)return null;
+  if(latest.lastTradingDateVerified!==true||earlier.lastTradingDateVerified!==true||!latest.sourceUrl||!earlier.sourceUrl)return null;
   for(const x of [latest,earlier]){if(!/^\d{4}-\d{2}-\d{2}$/.test(x.date||''))return null;const d=new Date(x.date+'T00:00:00Z');if(Number.isNaN(d.valueOf())||d.toISOString().slice(0,10)!==x.date)return null;}
   const [ly,lm]=latest.date.split('-').map(Number),[ey,em]=earlier.date.split('-').map(Number);
   if((ly-ey)*12+lm-em!==months)return null;

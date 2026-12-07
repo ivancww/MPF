@@ -34,6 +34,8 @@ function mpfValidate_(d,registry,now) {
     const key=mpfKey_(f);if(keys.has(key))add('Duplicate fund identity');keys.add(key);
     if(!['providerId','provider','schemeId','scheme','fundId','name','category'].every(k=>mpfText_(f[k]))) add('Missing fund identity');
     if(f.referenceDate!==d.referenceDate) add('Mixed return dates');
+    // Until price-source reconciliation is implemented, never publish asserted short returns.
+    if(f.shortTermVerified===true || (f.shortTerm && (f.shortTerm['1m']!=null || f.shortTerm['3m']!=null)))add('Short-term return evidence is not integrated');
     if(typeof f.isAia!=='boolean'||!Array.isArray(registry.aiaProviderIds)||f.isAia!==registry.aiaProviderIds.includes(f.providerId))add('AIA provider identity mismatch');
     if(!mpfMpfaUrl_(f.sourceUrl)||(f.fundUrl!=null&&!mpfHttps_(f.fundUrl))) add('Fund source or individual link invalid');
     if(f.inceptionDate!=null&&!mpfDate_(f.inceptionDate))add('Invalid inception date');
