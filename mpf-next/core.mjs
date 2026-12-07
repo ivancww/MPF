@@ -28,6 +28,7 @@ export function validateDataset(d) {
   const problems=[];
   if (!d||typeof d!=='object'||!Array.isArray(d.funds)||!d.funds.length) return ['沒有基金資料'];
   if (periodStatus(d.referenceDate)==='invalid'||periodStatus(d.referenceDate)==='future') problems.push('資料日期無效');
+  else { const dt=new Date(`${d.referenceDate}T00:00:00Z`); const next=new Date(dt); next.setUTCDate(dt.getUTCDate()+1); if(next.getUTCMonth()===dt.getUTCMonth()) problems.push('回報日期必須是月結日'); }
   if (!Number.isInteger(d.expectedFundCount)||d.expectedFundCount!==d.funds.length) problems.push('基金總數與覆核記錄不一致');
   if (!Number.isInteger(d.expectedProviderCount)||d.expectedProviderCount!==new Set(d.funds.map(f=>f.providerId)).size) problems.push('供應商總數與覆核記錄不一致');
   const ids=new Set();
