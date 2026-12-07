@@ -9,3 +9,5 @@ test('invalid values and dates fail closed',()=>{assert.throws(()=>simulate({ass
 test('sorting retains negative return and missing last',()=>{const f=(name,v)=>({name,returns:{annualized:{1:v}}});assert.deepEqual(sortedFunds([f('a',null),f('b',-2),f('c',1)]).map(x=>x.name),['c','b','a'])});
 
 test('manual import rejects mixed dates, duplicate keys and non-month-end reference',()=>{let f={providerId:'p',provider:'test',schemeId:'s',scheme:'test',fundId:'f',name:'test',category:'test',referenceDate:'2026-10-30'}; let d={referenceDate:'2026-10-30',expectedFundCount:2,expectedProviderCount:1,funds:[f,{...f,referenceDate:'2026-09-30'}]};let errors=validateDataset(d);assert.ok(errors.some(x=>x.includes('月結日')));assert.ok(errors.some(x=>x.includes('混合')));assert.ok(errors.some(x=>x.includes('重複')))});
+
+test('semantic versions compare numerically rather than lexicographically',async()=>{const {compareVersions}=await import('../release.mjs');assert.equal(compareVersions('1.10.0','1.9.9'),1);assert.equal(compareVersions('1.2.0','1.2.0'),0);assert.equal(compareVersions('1.2','1.2.0'),null)});

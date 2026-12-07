@@ -33,7 +33,7 @@ export function validateDataset(d) {
   if (!Number.isInteger(d.expectedProviderCount)||d.expectedProviderCount!==new Set(d.funds.map(f=>f.providerId)).size) problems.push('供應商總數與覆核記錄不一致');
   const ids=new Set();
   for(const f of d.funds){
-    const id=`${f.schemeId}|${f.fundId}`;
+    const id=JSON.stringify([f.providerId,f.schemeId,f.fundId,f.fundClassId||'']);
     if (!f.providerId||!f.provider||!f.schemeId||!f.scheme||!f.fundId||!f.name||!f.category||ids.has(id)) problems.push('基金識別或資料重複／不足');
     ids.add(id);
     if(f.referenceDate!==d.referenceDate) problems.push('不可混合回報日期');
