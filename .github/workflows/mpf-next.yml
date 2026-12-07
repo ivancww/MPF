@@ -1,0 +1,30 @@
+name: AVA MPF verification
+on:
+  pull_request:
+    paths:
+      - 'mpf-next/**'
+      - '.github/workflows/mpf-next.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mpf-next/**'
+      - '.github/workflows/mpf-next.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+        working-directory: mpf-next
+      - name: Check release increment
+        if: github.event_name == 'pull_request'
+        run: node mpf-next/scripts/check-release.mjs
+        env:
+          MPF_BASE_REF: ${{ github.base_ref }}
