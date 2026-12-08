@@ -1,3 +1,4 @@
+import {readPrivateDataset} from './private-data.mjs';
 import { startRelease, showReleaseHistory } from './release.mjs';
 import { PUBLIC_DATA_URL } from './config.mjs';
 import {previousMonth,weightedFer,simulate,periodStatus,validateDataset,sortedFunds} from './core.mjs';
@@ -31,16 +32,20 @@ provider.onchange=()=>refreshSchemes('existing');for(const side of ['existing','
 function add(side){const row=document.createElement('div');row.className='filters portfolio-row';let scheme=page.querySelector('#'+side+'-scheme').value,providerId=page.querySelector('#existing-provider').value;let fs=available.filter(f=>(side==='aia'?f.isAia===true:(!providerId||f.providerId===providerId))&&(!scheme||f.schemeId===scheme));row.innerHTML=`<label class="field">基金<select class="fund-select"><option value="">請選擇</option>${fs.map(f=>option(fundKey(f),f.provider+' · '+f.name)).join('')}</select></label><label class="field">比重（%）<input class="weight" type="number" min="0" max="100" value="100"></label><button class="remove" aria-label="移除基金">移除</button>`;row.querySelector('.remove').onclick=()=>row.remove();page.querySelector('#'+side).append(row)}
 page.querySelector('#add-existing').onclick=()=>add('existing');page.querySelector('#add-aia').onclick=()=>add('aia');refreshSchemes('existing');refreshSchemes('aia');page.querySelector('#mode').onchange=e=>page.querySelector('#gross-aia').disabled=e.target.value==='same';
 page.querySelector('#calculate').onclick=()=>{try{const read=side=>[...page.querySelectorAll('#'+side+' .portfolio-row')].map(row=>{let f=available.find(x=>fundKey(x)===row.querySelector('select').value);return {weight:Number(row.querySelector('.weight').value),fer:f?.fer}});let a=weightedFer(read('existing')),b=weightedFer(read('aia'));if(a===null||b===null)throw Error('請選擇具有效 FER 的基金，並確保兩個組合比重各為 100%。');const val=id=>{let v=page.querySelector('#'+id).value;return v.trim()===''?NaN:Number(v)};let args={assets:val('assets'),monthly:val('monthly'),years:val('years'),gross:val('gross')};let x=simulate({...args,fee:a}),y=simulate({...args,fee:b,gross:page.querySelector('#mode').value==='same'?args.gross:val('gross-aia')});let max=Math.max(...x.points.map(p=>p.value),...y.points.map(p=>p.value),1);let line=ps=>ps.map((p,i)=>`${i/(ps.length-1)*1000},${200-p.value/max*190}`).join(' ');let selected=[...page.querySelectorAll('.portfolio-row select')].map(e=>available.find(f=>fundKey(f)===e.value)).filter(Boolean);let history=selected.map(f=>`<tr><td>${esc(f.name)}</td><td>${pct(f.shortTermVerified===true?f.shortTerm?.["1m"]:null)}</td><td>${pct(f.shortTermVerified===true?f.shortTerm?.["3m"]:null)}</td><td>${pct(f.returns?.annualized?.['1'])} / ${pct(f.returns?.cumulative?.['1'])}</td><td>${pct(f.returns?.annualized?.['5'])} / ${pct(f.returns?.cumulative?.['5'])}</td><td>${pct(f.returns?.annualized?.['10'])} / ${pct(f.returns?.cumulative?.['10'])}</td><td>${pct(f.returns?.annualized?.inception)} / ${pct(f.returns?.cumulative?.inception)}</td><td>${pct(f.fer)}</td></tr>`).join('');page.querySelector('#result').innerHTML=`<h2>個別基金歷史參考</h2><p>每欄為年率化／累積回報；官方回報已扣除基金開支。並無計算歷史組合回報。</p><div class="tablewrap"><table><tr><th>基金</th><th>1個月</th><th>3個月</th><th>1年</th><th>5年</th><th>10年</th><th>成立至今</th><th>FER</th></tr>${history}</table></div><h2>假設情景結果</h2><div class="grid"><div><h3>現有組合</h3><p>${money(x.value)}<br>加權 FER ${pct(a)}<br>累積基金開支 ${money(x.expenses)}</p></div><div><h3>AIA 比較組合</h3><p>${money(y.value)}<br>加權 FER ${pct(b)}<br>累積基金開支 ${money(y.expenses)}</p></div></div><p>本金及供款總額：${money(x.principal)}<br>潛在未來資產差額（AIA 減現有）：${money(y.value-x.value)}<br>累積開支差額（AIA 減現有）：${money(y.expenses-x.expenses)}</p><svg class="chart" viewBox="0 0 1000 210" role="img" aria-label="兩個組合假設資產增長圖"><polyline points="${line(x.points)}" fill="none" stroke="#1e3a8a" stroke-width="4" vector-effect="non-scaling-stroke"/><polyline points="${line(y.points)}" fill="none" stroke="#0f766e" stroke-width="4" vector-effect="non-scaling-stroke"/></svg><p>深藍：現有組合　綠：AIA 比較組合</p>`}catch(e){page.querySelector('#result').innerHTML=`<p class="error">${esc(e.message)}</p>`}}}
+let privateLoadGeneration=0;
 async function loadPublishedData(){
- const rpc=window.google?.script?.run;
- if(!PUBLIC_DATA_URL&&!rpc)return;
- let endpoint;try{if(PUBLIC_DATA_URL)endpoint=new URL(PUBLIC_DATA_URL);if(!endpoint&&rpc)endpoint={protocol:'https:'};if(endpoint.protocol!=='https:')throw Error('Only HTTPS endpoints are allowed')}catch{dataNotice='資料來源設定無效';return}
- const key='ava-mpf-verified-snapshot-v1';
- try{let body;if(rpc){body=await new Promise((resolve,reject)=>rpc.withSuccessHandler(resolve).withFailureHandler(reject).mpfPrivateSnapshot());}else{let res=await fetch(endpoint.href,{cache:'no-store'});if(!res.ok)throw Error('network');body=await res.json();}
-  if(!body.ok){if(body.code==='PUBLICATION_DISABLED'){dataset=null;dataNotice='資料發佈尚未啟用';if(currentPage==='funds')funds();return}throw Error(body.code||'invalid')}
-  let errors=validateDataset(body.dataset);if(errors.length)throw Error(errors.join('; '));
-  dataset=body.dataset;dataNotice='官方資料快照';try{localStorage.setItem(key,JSON.stringify(dataset))}catch{};
- }catch{try{let cached=JSON.parse(localStorage.getItem(key)||'null');if(cached&&!validateDataset(cached).length){dataset=cached;dataNotice='顯示上次已讀取快照；連線或更新失敗'}else dataNotice='資料暫時無法讀取'}catch{dataNotice='資料暫時無法讀取'}}
- if(currentPage==='funds')funds();
+ const generation=++privateLoadGeneration;
+ // Remove caches created by earlier development versions, which could expose
+ // private data to a later user of the same browser profile.
+ try{localStorage.removeItem('ava-mpf-verified-snapshot-v1')}catch{}
+ dataset=null;
+ dataNotice='正在驗證私人資料';
+ if(['funds','transfer','guide'].includes(currentPage))route(currentPage);
+ try{
+  const loaded=await readPrivateDataset({rpc:window.google?.script?.run,endpoint:PUBLIC_DATA_URL,validate:validateDataset});
+  if(generation!==privateLoadGeneration)return;
+  if(loaded){dataset=loaded;dataNotice='官方資料快照'}else dataNotice='尚未接入已核實資料';
+ }catch{if(generation!==privateLoadGeneration)return;dataNotice='私人資料無法讀取，請確認帳戶及連線'}
+ if(['funds','transfer','guide'].includes(currentPage))route(currentPage);
 }
-if(new URLSearchParams(location.search).get('avaEntry')==='admin'){page.innerHTML='<div class="panel"><h1>管理功能尚未啟用</h1><p>需要完成伺服器授權及驗證。</p></div>'}else {route('home');loadPublishedData();startRelease()};
+if(new URLSearchParams(location.search).get('avaEntry')==='admin'){page.innerHTML='<div class="panel"><h1>管理功能尚未啟用</h1><p>需要完成伺服器授權及驗證。</p></div>'}else {route('home');loadPublishedData();startRelease();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadPublishedData()});setInterval(()=>{if(document.visibilityState==='visible')loadPublishedData()},15*60*1000)};
