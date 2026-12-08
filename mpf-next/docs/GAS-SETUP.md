@@ -22,7 +22,7 @@ The two reviews should use independently checked sources; matching counts and ma
 
 ## Read and schedule
 
-After legal, security and source sign-off only, the owner may deploy a *read-only* Apps Script web app using an independently reviewed deployment identity and access policy. Configure only the resulting public endpoint in `config.mjs`; it is not a secret. The GET response is `{ok,targetMonth,pending,dataset}` or an error code. Recheck that public publication is lawful and deliberate. A successful response may be cached on devices for offline fallback; disabling server publication cannot immediately revoke already cached offline copies.
+The owner requires private data. The current `doGet` always returns `PRIVATE_AUTH_REQUIRED`, even with publication enabled. Do not deploy or configure a frontend endpoint until an independently tested owner-bound authentication and authorization design is implemented. Existing public-read instructions are superseded.
 
 `mpfInstallDailyCheck` is disabled until actual retrieval exists; it cannot install a misleading status-only trigger. The diagnostic `mpfDailyCheck` only logs CURRENT/PENDING and preserves snapshots. **It does not fetch, retry downloads, import, or publish new monthly data.** True automated retrieval remains blocked pending a verified structured source, technical connection and permitted usage; this script does not silently scrape.
 
