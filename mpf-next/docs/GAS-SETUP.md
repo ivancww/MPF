@@ -16,6 +16,6 @@ PrivateRead.gs can serve a business snapshot through the existing private RPC au
 
 ## Remaining delivery work
 
-Complete provider mapping from official identifiers, individual official links, verified short returns where evidence permits, live source ingestion and target-month validation, monthly scheduling and retry, integrated GAS hosting/transport, deployment update retaining its existing URL, actual responsive Browser QA and PWA runtime verification. The existing manual snapshot flow remains available for compatibility; its historical requirements do not impose additional preliminary approvals on the authorized existing integration.
+Complete provider mapping from official identifiers, individual official links, verified short returns where evidence permits, live source ingestion and target-month validation, monthly scheduling and retry, integrated GAS hosting/transport, deployment update retaining its existing URL, actual responsive Browser QA and PWA runtime verification. The legacy manual snapshot and approval workflow has been removed.
 
 Run npm test. Tests use mocked Google services and do not substitute for actual Apps Script execution or deployment verification. PR #1 remains Draft and must not be merged without final Owner approval.

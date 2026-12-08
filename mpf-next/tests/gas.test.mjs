@@ -7,28 +7,13 @@ const code=fs.readFileSync(new URL('../gas/Code.gs',import.meta.url),'utf8');
 function fixture(){
  let values=new Map([['MPF_SHEET_ID','x']]), tabs={};
  class Sheet{constructor(rows=[['header']]){this.rows=rows}getLastRow(){return this.rows.length}getDataRange(){return {getValues:()=>this.rows.map(r=>r.slice())}}getRange(row,col,numRows,numCols){return {setValues:data=>{for(let i=0;i<numRows;i++)this.rows[row-1+i]=data[i].slice()},getValues:()=>this.rows.slice(row-1,row-1+numRows).map(r=>[r[col-1]??''])}}appendRow(r){this.rows.push(r)}}
- for(const name of ['待核實資料','獨立核對名冊','系統快照分段','系統執行日誌'])tabs[name]=new Sheet();
  const props={getProperty:k=>values.get(k),setProperty:(k,v)=>values.set(k,v)};
  const ctx=vm.createContext({console,Set,Date,JSON,Number,String,Error,PropertiesService:{getScriptProperties:()=>props},SpreadsheetApp:{openById:()=>({getSheetByName:n=>tabs[n]}),flush(){}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,s)=>[...crypto.createHash(alg).update(s).digest()],formatDate:d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit'}).format(d)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},ContentService:{MimeType:{JSON:'json'},createTextOutput:t=>({text:t,setMimeType(){return this}})}});
  vm.runInContext(code,ctx);
  const date='2026-10-31';let f={providerId:'p1',provider:'測試公司',schemeId:'s1',scheme:'測試計劃',fundId:'f1',name:'測試基金',category:'測試',sourceUrl:'https://mfp.mpfa.org.hk/fund',fundUrl:'https://example.test/fund',referenceDate:date,fer:1,isAia:true,officialRisk:'1',simplifiedRisk:'保守',returns:{annualized:{1:-2,5:null,10:null,inception:5},cumulative:{1:-2,5:null,10:null,inception:10}}};
- let d={referenceDate:date,reviewedBy:'reviewer',reviewedOn:'2026-11-30',sourceUrl:'https://mfp.mpfa.org.hk/list',funds:[f]},registry={referenceDate:date,checkedBy:'checker',checkedOn:'2026-11-30',sourceUrl:'https://mfp.mpfa.org.hk/list',aiaProviderIds:['p1'],riskMapping:{1:'保守'},riskMappingReviewedBy:'reviewer',riskMappingReviewedOn:'2026-11-30',keys:[JSON.stringify(['p1','s1','f1',''])]};
- function stage(){tabs['待核實資料'].rows=[['JSON'],['x'+JSON.stringify(d)]];tabs['獨立核對名冊'].rows=[['JSON'],['x'+JSON.stringify(registry)]]}
- return {ctx,d,registry,props,tabs,stage};
+ let d={referenceDate:date,funds:[f],issues:[]};
+ return {ctx,d,props,tabs};
 }
-test('publication is disabled until explicitly enabled',()=>{let x=fixture();x.stage();assert.throws(()=>x.ctx.mpfPublishManualSnapshot(),/disabled/);assert.equal(JSON.parse(x.ctx.doGet().text).code,'PRIVATE_AUTH_REQUIRED')});
-test('reviewed manual snapshots are read back, duplicate rejected and corrupted data fails closed',()=>{let x=fixture();x.stage();x.props.setProperty('MPFA_COMMERCIAL_PERMISSION','CONFIRMED');x.props.setProperty('ENABLE_VERIFIED_PUBLICATION','YES');let id=x.ctx.mpfPublishManualSnapshot();assert.equal(x.props.getProperty('MPF_ACTIVE_SNAPSHOT'),id);assert.equal(x.ctx.mpfReadSnapshot_(id).funds[0].name,'測試基金');assert.throws(()=>x.ctx.mpfPublishManualSnapshot(),/already exists/);x.tabs['系統快照分段'].rows[1][5]+='x';assert.throws(()=>x.ctx.mpfReadSnapshot_(id),/hash mismatch/)});
-test('independent fund coverage, reviewed mapping, and return dates are enforced',()=>{let x=fixture();let errs=x.ctx.mpfValidate_(x.d,x.registry,new Date('2026-12-07T00:00:00Z'));assert.deepEqual([...errs],[]);x.registry.keys.push('["other"]');assert.ok(x.ctx.mpfValidate_(x.d,x.registry,new Date('2026-12-07T00:00:00Z')).includes('Dataset does not match independent registry'));x.d.funds[0].referenceDate='2026-09-30';assert.ok(x.ctx.mpfValidate_(x.d,x.registry,new Date('2026-12-07T00:00:00Z')).includes('Mixed return dates'));x.d.funds[0].simplifiedRisk='進取';assert.ok(x.ctx.mpfValidate_(x.d,x.registry,new Date('2026-12-07T00:00:00Z')).includes('Unverified risk mapping'))});
-test('failed validation preserves last verified snapshot and rollback restores prior snapshot',()=>{let x=fixture();x.props.setProperty('MPFA_COMMERCIAL_PERMISSION','CONFIRMED');x.props.setProperty('ENABLE_VERIFIED_PUBLICATION','YES');x.stage();let first=x.ctx.mpfPublishManualSnapshot();x.d.funds[0].referenceDate='wrong';x.stage();assert.throws(()=>x.ctx.mpfPublishManualSnapshot(),/Mixed return dates/);assert.equal(x.props.getProperty('MPF_ACTIVE_SNAPSHOT'),first);x.d.funds[0].referenceDate=x.d.referenceDate;x.d.funds[0].fer=1.5;x.stage();let second=x.ctx.mpfPublishManualSnapshot();assert.notEqual(first,second);x.ctx.mpfRollbackSnapshot(first);assert.equal(x.ctx.mpfReadSnapshot_(first).funds[0].fer,1)});
-test('daily check reports pending without overwriting snapshot',()=>{let x=fixture();x.props.setProperty('MPFA_COMMERCIAL_PERMISSION','CONFIRMED');x.props.setProperty('ENABLE_VERIFIED_PUBLICATION','YES');x.stage();let id=x.ctx.mpfPublishManualSnapshot();x.ctx.mpfDailyCheck();assert.equal(x.props.getProperty('MPF_ACTIVE_SNAPSHOT'),id);assert.equal(x.tabs['系統執行日誌'].rows.at(-1)[1],'PENDING')});
-test('failed staging and invalid source cannot replace published data',()=>{let x=fixture();x.props.setProperty('MPFA_COMMERCIAL_PERMISSION','CONFIRMED');x.props.setProperty('ENABLE_VERIFIED_PUBLICATION','YES');x.stage();let id=x.ctx.mpfPublishManualSnapshot();x.d.funds[0].sourceUrl='javascript:alert(1)';x.stage();assert.throws(()=>x.ctx.mpfPublishManualSnapshot(),/source or individual link invalid/);assert.equal(x.props.getProperty('MPF_ACTIVE_SNAPSHOT'),id)});
-
-test('publication rejects short returns before price reconciliation exists',()=>{let x=fixture();x.d.funds[0].shortTermVerified=true;x.d.funds[0].shortTerm={'1m':5};assert.ok(x.ctx.mpfValidate_(x.d,x.registry,new Date('2026-12-07T00:00:00Z')).includes('Short-term return evidence is not integrated'))});
-
-test('status-only trigger cannot be installed as automatic retrieval',()=>{let x=fixture();assert.throws(()=>x.ctx.mpfInstallDailyCheck(),/status-only trigger disabled/)});
-
-test('GET does not disclose data even when publication flag is set',()=>{let x=fixture();x.stage();x.props.setProperty('ENABLE_VERIFIED_PUBLICATION','YES');x.ctx.mpfPublishManualSnapshot();assert.deepEqual(JSON.parse(x.ctx.doGet().text),{ok:false,code:'PRIVATE_AUTH_REQUIRED'})});
-
 test('official price discovery deduplicates and orders links and rejects other hosts',()=>{
  let x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
  let path='/en/-/media/files/information-centre/fund-information/monthly-fund-price/consolidated_list_for_';
@@ -40,11 +25,11 @@ test('official price discovery deduplicates and orders links and rejects other h
 test('private snapshot RPC requires the configured active owner before reading',()=>{
  const x=fixture();let email='';x.ctx.Session={getActiveUser:()=>({getEmail:()=>email})};
  vm.runInContext(fs.readFileSync(new URL('../gas/PrivateRead.gs',import.meta.url),'utf8'),x.ctx);
- let calls=0;x.ctx.mpfReadSnapshot_=()=>{calls++;return {referenceDate:'2026-10-31',funds:[]}};
+ let calls=0;x.ctx.mpfReadBusinessSnapshot_=()=>{calls++;return {referenceDate:'2026-10-31',funds:[]}};
  assert.throws(()=>x.ctx.mpfPrivateSnapshot(),/PRIVATE_AUTH_REQUIRED/);assert.equal(calls,0);
  x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');email='other@example.test';
  assert.throws(()=>x.ctx.mpfPrivateSnapshot(),/PRIVATE_AUTH_REQUIRED/);assert.equal(calls,0);
- email='OWNER@example.test';x.props.setProperty('MPF_ACTIVE_SNAPSHOT','approved');
+ email='OWNER@example.test';x.props.setProperty('MPF_BUSINESS_SNAPSHOT','approved');
  assert.equal(x.ctx.mpfPrivateSnapshot().ok,true);assert.equal(calls,1);
 });
 
@@ -93,8 +78,15 @@ test('price parser preserves rows without translated names and records the missi
  const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://www.mpfa.org.hk/source');assert.equal(result.records.length,1);assert.equal(result.issues[0].code,'MISSING_TRANSLATION');assert.equal(result.records[0].identityVerified,false);
 });
 test('business snapshot activation follows readback and corruption prevents rollback',()=>{
- const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const x=fixture();x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
  const rows=[['header']];x.tabs['歷史數據']={getLastRow:()=>rows.length,getDataRange:()=>({getValues:()=>rows}),getRange:(start,col,count)=>({setValues:values=>values.forEach((v,i)=>rows[start-1+i]=v)})};
  const d={funds:x.d.funds,referenceDate:x.d.referenceDate,issues:[]};const id=x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);assert.equal(rows.length,2);
  x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(rows.length,2);rows[1][4]=rows[1][4].replace('測試基金','損壞基金');assert.throws(()=>x.ctx.mpfRollbackBusinessSnapshot(id),/digest mismatch/);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);
+});
+
+test('business refresh and rollback reject callers without owner identity',()=>{
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'other@example.test'})};x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');
+ vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ assert.throws(()=>x.ctx.mpfRefreshBusinessData(),/PRIVATE_AUTH_REQUIRED/);
+ assert.throws(()=>x.ctx.mpfRollbackBusinessSnapshot('x'),/PRIVATE_AUTH_REQUIRED/);
 });
