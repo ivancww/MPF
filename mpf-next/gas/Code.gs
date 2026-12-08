@@ -2,7 +2,7 @@
  * No HTTP write endpoint. Editor actions run with the script owner's authority.
  * Do not deploy before licensing, source, identity and authorization review.
  */
-const MPF_TABS = { stage:'待核實資料', coverage:'獨立核對名冊', snapshots:'歷史數據', log:'更新記錄' };
+const MPF_TABS = { stage:'待核實資料', coverage:'獨立核對名冊', snapshots:'系統快照分段', log:'系統執行日誌' };
 const MPF_CHUNK = 30000;
 
 function mpfProperties_() { return PropertiesService.getScriptProperties(); }
@@ -77,7 +77,7 @@ function mpfPublishManualSnapshot() {
 }
 function mpfRollbackSnapshot(id) {const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfReadSnapshot_(id);if(!mpfDate_(d.referenceDate)||d.referenceDate.slice(0,7)>mpfTarget_(new Date()))throw Error('Invalid snapshot date');mpfProperties_().setProperty('MPF_ACTIVE_SNAPSHOT',id);mpfLog_('ROLLBACK',id)}finally{lock.releaseLock()}}
 function mpfDailyCheck() { try{let d=mpfReadSnapshot_(mpfProperties_().getProperty('MPF_ACTIVE_SNAPSHOT'));mpfLog_(d.referenceDate.slice(0,7)===mpfTarget_(new Date())?'CURRENT':'PENDING','Source automated retrieval not verified; manual review required')}catch(e){try{mpfLog_('PENDING',e.message)}catch(_){}} }
-function mpfInstallDailyCheck() {let existing=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='mpfDailyCheck');if(!existing.length)ScriptApp.newTrigger('mpfDailyCheck').timeBased().everyDays(1).create();if(existing.length>1)throw Error('Duplicate triggers exist; inspect before removal');}
+function mpfInstallDailyCheck() { throw Error('Automatic retrieval is not implemented; status-only trigger disabled'); }
 function doGet() {try {const props=mpfProperties_();if(props.getProperty('ENABLE_VERIFIED_PUBLICATION')!=='YES') return mpfJson_({ok:false,code:'PUBLICATION_DISABLED'});let d=mpfReadSnapshot_(props.getProperty('MPF_ACTIVE_SNAPSHOT'));delete d.reviewedBy;return mpfJson_({ok:true,targetMonth:mpfTarget_(new Date()),pending:d.referenceDate.slice(0,7)!==mpfTarget_(new Date()),dataset:d});}catch(e){return mpfJson_({ok:false,code:'NO_VERIFIED_DATA'})}}
 /* Run once from the Apps Script editor against a NEW independent spreadsheet.
    Never point MPF_SHEET_ID at an existing AVA App's data source. */
@@ -85,8 +85,8 @@ function mpfInitializeTabs() {
  const book=mpfSheet_();const definitions={
   '待核實資料':['分段 JSON（每段以 x 開首）'],
   '獨立核對名冊':['分段 JSON（每段以 x 開首）'],
-  '歷史數據':['snapshot_id','reference_date','chunk_index','chunk_count','sha256','prefixed_json_chunk'],
-  '更新記錄':['時間','狀態','詳情'],
+  '系統快照分段':['快照ID','資料截止日期','分段序號','分段數量','資料雜湊','資料分段'],
+  '系統執行日誌':['時間','狀態','詳情'],
   '供應商':['provider_id','供應商','來源','核對日期'],
   '基金資料':['provider_id','scheme_id','fund_id','fund_class_id','名稱','類別','成立日期'],
   '每月基金回報':['snapshot_id','scheme_id','fund_id','fund_class_id','回報日期','期數','回報類型','回報'],
