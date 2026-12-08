@@ -57,6 +57,15 @@ class SourceInspectionTests(unittest.TestCase):
         self.assertEqual(records[0]['heading_date'], '2026-10-30')
         self.assertEqual(records[0]['price'], 1.2)
 
+    def test_monthly_reconciliation_rejects_mismatched_or_duplicate_identities(self):
+        row = {'trustee':'T', 'trustee_en':'Trustee', 'scheme':'S', 'scheme_en':'Scheme',
+               'fund':'F A類', 'fund_en':'Fund Class A', 'price': 10}
+        self.assertEqual(len(module.reconcile_price_months([row], [row], [row])), 1)
+        self.assertEqual(module.reconcile_price_months([row], [row, row], [row]), [])
+        self.assertEqual(module.reconcile_price_months([row], [dict(row, fund_en='Fund Class B')]), [])
+        self.assertEqual(module.reconcile_price_months([row], [dict(row, trustee='')]), [])
+        with self.assertRaises(ValueError): module.reconcile_price_months([row])
+
     def test_duplicate_identity_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Duplicate'):
             module.table_rows(self.table(['123', '123']))

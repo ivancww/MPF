@@ -117,3 +117,25 @@ if __name__ == '__main__':
     if len(sys.argv) < 3:
         sys.exit('Usage: inspect_sources.py TABLE.html PRICE.xls [PRICE.xls ...]')
     main(sys.argv[1:])
+
+
+def reconcile_price_months(*months):
+    """Group exact bilingual source identities for review, never verify returns.
+
+    Trustee, scheme and fund names in both languages must all match. A duplicate
+    within any month or a missing month excludes the identity from candidates.
+    """
+    if len(months) < 2:
+        raise ValueError('At least two monthly files are required')
+    fields = ('trustee', 'trustee_en', 'scheme', 'scheme_en', 'fund', 'fund_en')
+    indexes = []
+    for records in months:
+        index = collections.defaultdict(list)
+        for record in records:
+            key = tuple(clean(record.get(field, '')) for field in fields)
+            if all(key):
+                index[key].append(record)
+        indexes.append(index)
+    common = set(indexes[0]).intersection(*(set(index) for index in indexes[1:]))
+    return [tuple(index[key][0] for index in indexes)
+            for key in sorted(common) if all(len(index[key]) == 1 for index in indexes)]
