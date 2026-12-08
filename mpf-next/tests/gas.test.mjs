@@ -63,3 +63,12 @@ test('official XLS conversion uses Drive v3 and removes only its temporary file'
  values[0][0]='unexpected';assert.throws(()=>x.ctx.mpfConvertOfficialPriceFile_(url),/Unexpected workbook title/);assert.deepEqual(removed,['temporary','temporary']);
  bytes=[1,2,3];assert.throws(()=>x.ctx.mpfConvertOfficialPriceFile_(url),/Invalid XLS payload/);assert.equal(removed.length,2);
 });
+
+test('converted price parser preserves unverified dates and rejects inconsistent data',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
+ const cells=Array.from({length:10},()=>['','','','','']);cells[0][0]='Monthly Unit Prices of MPF Constituent Funds (October 2026)';cells[4][3]='as at 30.10.2026';
+ cells[7]=['Trustee','Scheme','Fund A',1.25,'3a'];cells[8]=['','計劃','基金 A 類','','4d'];
+ const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://example.test');assert.equal(result.records.length,1);assert.equal(result.records[0].headingDate,'2026-10-30');assert.equal(result.records[0].actualPriceDate,null);assert.equal(result.records[0].identityVerified,false);assert.equal(result.records[0].adjustmentVerified,false);
+ assert.throws(()=>x.ctx.mpfParsePriceWorkbook_(cells,'2026-09','x'),/month mismatch/);
+ cells.push(cells[7],cells[8]);assert.throws(()=>x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','x'),/Duplicate/);
+});

@@ -57,3 +57,31 @@ function mpfConvertOfficialPriceFile_(url) {
     if(id) Drive.Files.remove(id);
   }
 }
+
+// Source cells are staged for later reconciliation, not published. The heading
+// date is not an asserted actual dealing date or a total-return adjustment.
+function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
+  if (!Array.isArray(cells) || cells.length<8 || !/^\d{4}-\d{2}$/.test(month || '')) throw Error('Invalid price workbook');
+  if (!String(cells[0][0]||'').startsWith('Monthly Unit Prices of MPF Constituent Funds')) throw Error('Invalid price workbook title');
+  const match=String((cells[4]||[])[3]||'').match(/as at\s+(\d{2})\.(\d{2})\.(\d{4})/i);
+  if (!match) throw Error('Price heading date missing');
+  const date=match[3]+'-'+match[2]+'-'+match[1];
+  if (!mpfDate_(date) || date.slice(0,7)!==month) throw Error('Price heading month mismatch');
+  const text=x=>String(x==null?'':x).trim().replace(/\s+/g,' ');
+  let trusteeEn='',trusteeZh='',schemeEn='',schemeZh=''; const records=[],seen=new Set();
+  for(let i=7;i<cells.length;i++) {
+    const row=cells[i]||[], next=cells[i+1]||[];
+    if (/^note:/i.test(text(row[0]))) break;
+    if(typeof row[3]!=='number') continue;
+    if(!Number.isFinite(row[3]) || row[3]<=0) throw Error('Invalid price at row '+(i+1));
+    if(text(row[0])) {trusteeEn=text(row[0]);trusteeZh=text(next[0]);}
+    if(text(row[1])) {schemeEn=text(row[1]);schemeZh=text(next[1]);}
+    const fundEn=text(row[2]),fundZh=text(next[2]);
+    if (![trusteeEn,schemeEn,schemeZh,fundEn,fundZh].every(Boolean)) throw Error('Missing bilingual identity at row '+(i+1));
+    const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
+    if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
+    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:'HKD',headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl,identityVerified:false,adjustmentVerified:false});
+  }
+  if(!records.length) throw Error('No numeric price records');
+  return {month,headingDate:date,records};
+}
