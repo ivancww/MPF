@@ -78,3 +78,23 @@ test('converted price parser preserves unverified dates and rejects inconsistent
  const funds=[{scheme:'計劃 A',name:'基金一',fundId:'1'},{scheme:'計劃 A',name:'基金二',fundId:'2'},{scheme:'計劃 A',name:'基金二',fundId:'3'}];
  const result=x.ctx.mpfMatchPriceCandidates_(prices,funds); assert.deepEqual(Array.from(result,r=>r.status),['candidate','ambiguous','unmatched']);assert.equal(result[0].fundId,'1');assert.equal(result[1].fundId,null);
  });
+test('business adapter retains official returns when provider and prices are unresolved',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const sheet=rows=>({getDataRange:()=>({getValues:()=>rows})});
+ x.tabs['強積金計劃']=sheet([['header'],['s1','','計劃一']]);x.tabs['供應商']=sheet([['header']]);
+ x.tabs['基金資料']=sheet([['header'],['f1','','s1','','基金一','','股票基金','2020-01-01']]);
+ x.tabs['基金回報']=sheet([['header'],['f1','','','s1','2026-10','2026-10-31',null,null,10,10,30,5,null,null,50,6,'未核實','https://mfp.mpfa.org.hk/tch/mpp_list.jsp']]);
+ x.tabs['基金費用']=sheet([['header'],['f1','','s1','',0.8]]);x.tabs['基金風險']=sheet([['header'],['f1','','s1','','5']]);x.tabs['官方網站']=sheet([['header']]);
+ const d=x.ctx.mpfBusinessDataset_();assert.equal(d.funds.length,1);assert.equal(d.funds[0].returns.annualized['1'],10);assert.equal(d.funds[0].fer,0.8);assert.equal(d.funds[0].shortTerm['1m'],null);assert.equal(d.funds[0].fieldStatus.provider,'unresolved');
+});
+test('price parser preserves rows without translated names and records the missing field',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
+ const cells=Array.from({length:9},()=>[]);cells[0]=['Monthly Unit Prices of MPF Constituent Funds'];cells[4]=['','','','as at 30.10.2026'];cells[7]=['Trustee','Scheme','Fund',1];cells[8]=['','','',null];
+ const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://www.mpfa.org.hk/source');assert.equal(result.records.length,1);assert.equal(result.issues[0].code,'MISSING_TRANSLATION');assert.equal(result.records[0].identityVerified,false);
+});
+test('business snapshot activation follows readback and corruption prevents rollback',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const rows=[['header']];x.tabs['歷史數據']={getLastRow:()=>rows.length,getDataRange:()=>({getValues:()=>rows}),getRange:(start,col,count)=>({setValues:values=>values.forEach((v,i)=>rows[start-1+i]=v)})};
+ const d={funds:x.d.funds,referenceDate:x.d.referenceDate,issues:[]};const id=x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);assert.equal(rows.length,2);
+ x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(rows.length,2);rows[1][4]=rows[1][4].replace('測試基金','損壞基金');assert.throws(()=>x.ctx.mpfRollbackBusinessSnapshot(id),/digest mismatch/);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);
+});

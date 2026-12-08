@@ -68,7 +68,7 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
   const date=match[3]+'-'+match[2]+'-'+match[1];
   if (!mpfDate_(date) || date.slice(0,7)!==month) throw Error('Price heading month mismatch');
   const text=x=>String(x==null?'':x).trim().replace(/\s+/g,' ');
-  let trusteeEn='',trusteeZh='',schemeEn='',schemeZh=''; const records=[],seen=new Set();
+  let trusteeEn='',trusteeZh='',schemeEn='',schemeZh=''; const records=[],seen=new Set(),issues=[];
   for(let i=7;i<cells.length;i++) {
     const row=cells[i]||[], next=cells[i+1]||[];
     if (/^note:/i.test(text(row[0]))) break;
@@ -77,13 +77,14 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
     if(text(row[0])) {trusteeEn=text(row[0]);trusteeZh=text(next[0]);}
     if(text(row[1])) {schemeEn=text(row[1]);schemeZh=text(next[1]);}
     const fundEn=text(row[2]),fundZh=text(next[2]);
-    if (![trusteeEn,schemeEn,schemeZh,fundEn,fundZh].every(Boolean)) throw Error('Missing bilingual identity at row '+(i+1));
+    if (![trusteeEn,schemeEn,fundEn].every(Boolean)) {issues.push({row:i+1,code:'MISSING_IDENTITY'});continue;}
+    if(!schemeZh||!fundZh)issues.push({row:i+1,code:'MISSING_TRANSLATION'});
     const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
     if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
     records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl,identityVerified:false,adjustmentVerified:false});
   }
   if(!records.length) throw Error('No numeric price records');
-  return {month,headingDate:date,records};
+  return {month,headingDate:date,records,issues};
 }
 
 // Join only unambiguous scheme/fund names; a name match is a candidate, not
