@@ -38,7 +38,8 @@ function mpfSaveBusinessSnapshot_(dataset) {
  const prior=tab.getDataRange().getValues().slice(1).filter(r=>r[0]===id);
  if(!prior.length){const rows=dataset.funds.map(f=>[id,dataset.referenceDate.slice(0,7),'1',JSON.stringify([f.providerId,f.schemeId,f.fundId,f.fundClassId]),'x'+JSON.stringify(f),f.fer,JSON.stringify({officialRisk:f.officialRisk,simplifiedRisk:f.simplifiedRisk}),f.sourceUrl,'官方欄位；缺失欄位獨立標示',hash,new Date()]);tab.getRange(tab.getLastRow()+1,1,rows.length,11).setValues(rows);SpreadsheetApp.flush();}
  const read=mpfReadBusinessSnapshot_(id);if(JSON.stringify(read.funds)!==JSON.stringify(dataset.funds))throw Error('Business snapshot readback mismatch');
- props.setProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT',props.getProperty('MPF_BUSINESS_SNAPSHOT')||'');props.setProperty('MPF_BUSINESS_SNAPSHOT',id);return id;
+ const current=props.getProperty('MPF_BUSINESS_SNAPSHOT')||'';
+ if(current!==id){props.setProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT',current);props.setProperty('MPF_BUSINESS_SNAPSHOT',id);}return id;
 }
 function mpfReadBusinessSnapshot_(id) {
  if(!id)throw Error('No business snapshot');const rows=mpfBusinessRows_('歷史數據').filter(r=>r[0]===id);if(!rows.length)throw Error('Snapshot missing');
