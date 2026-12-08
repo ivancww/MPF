@@ -5,6 +5,7 @@ The output contains aggregate diagnostics only; fund-class identity is not infer
 """
 import collections
 import json
+import math
 import re
 import sys
 import unicodedata
@@ -16,6 +17,19 @@ from lxml import html
 
 def clean(value):
     return ' '.join(unicodedata.normalize('NFKC', str(value)).split())
+
+
+def official_number(value):
+    value = clean(value).replace(',', '')
+    if value.lower() in ('', 'n.a.', 'n/a', '-', '—'):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        raise ValueError('Unexpected numeric value: ' + value)
+    if not math.isfinite(number):
+        raise ValueError('Non-finite numeric value')
+    return number
 
 
 def table_rows(path):
@@ -30,9 +44,15 @@ def table_rows(path):
         if len(cells) < 18 or len(ids) != 1:
             raise ValueError('Unexpected official table row')
         text = lambda n: clean(cells[n].text_content())
-        result.append({'id': ids[0], 'scheme': text(1), 'fund': text(3), 'risk': text(8),
-                       'fer': text(9), 'annualized': [text(i) for i in range(10, 14)],
-                       'cumulative': [text(i) for i in range(14, 18)]})
+        links = cells[2].xpath('.//a/@href')
+        trustee = cells[4].xpath('.//*[@title]/@title')
+        result.append({'id': ids[0], 'scheme': text(1), 'fund': text(3),
+                       'scheme_url': links[0] if len(links) == 1 else None,
+                       'trustee': clean(trustee[0]) if len(trustee) == 1 else text(4),
+                       'category': text(5), 'inception': text(6), 'risk': text(8),
+                       'fer': official_number(text(9)),
+                       'annualized': [official_number(text(i)) for i in range(10, 14)],
+                       'cumulative': [official_number(text(i)) for i in range(14, 18)]})
     if len({r['id'] for r in result}) != len(result):
         raise ValueError('Duplicate table identifiers')
     return result
@@ -67,14 +87,24 @@ def price_rows(path):
     return result
 
 
+def reconcile_candidates(table, prices):
+    """Return unique exact-name candidates only; never assert verified identity."""
+    index = collections.defaultdict(list)
+    price_index = collections.Counter((r['scheme'], r['fund']) for r in prices)
+    for row in table:
+        index[(row['scheme'], row['fund'])].append(row)
+    return [(row, index[(row['scheme'], row['fund'])][0]) for row in prices
+            if price_index[(row['scheme'], row['fund'])] == 1
+            and len(index[(row['scheme'], row['fund'])]) == 1]
+
+
 def main(paths):
     table = table_rows(paths[0])
-    tables = collections.Counter((r['scheme'], r['fund']) for r in table)
     output = {'table_rows': len(table), 'table_unique_ids': len({r['id'] for r in table}), 'prices': []}
     for path in paths[1:]:
         prices = price_rows(path)
         keys = collections.Counter((r['scheme'], r['fund']) for r in prices)
-        exact = sum(1 for r in prices if keys[(r['scheme'], r['fund'])] == 1 and tables[(r['scheme'], r['fund'])] == 1)
+        exact = len(reconcile_candidates(table, prices))
         output['prices'].append({'file': path.rsplit('/', 1)[-1], 'rows': len(prices),
                                  'heading_date': prices[0]['heading_date'],
                                  'unique_exact_name_candidates': exact,
