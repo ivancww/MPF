@@ -47,3 +47,19 @@ test('private snapshot RPC requires the configured active owner before reading',
  email='OWNER@example.test';x.props.setProperty('MPF_ACTIVE_SNAPSHOT','approved');
  assert.equal(x.ctx.mpfPrivateSnapshot().ok,true);assert.equal(calls,1);
 });
+
+test('official XLS conversion uses Drive v3 and removes only its temporary file',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
+ const url='https://www.mpfa.org.hk/en/-/media/files/information-centre/fund-information/monthly-fund-price/consolidated_list_for_oct_26_read_only.xls';
+ x.ctx.mpfFetchOfficialText_=()=>`<a href="${url}">file</a>`;
+ let removed=[],bytes=[0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1];
+ const blob={getBytes:()=>bytes,setContentType:()=>blob};
+ x.ctx.UrlFetchApp={fetch:()=>({getResponseCode:()=>200,getBlob:()=>blob})};
+ x.ctx.Drive={Files:{create:(meta,b,opts)=>{assert.equal(meta.mimeType,'application/vnd.google-apps.spreadsheet');assert.equal(opts.fields,'id');return {id:'temporary'}},remove:id=>removed.push(id)}};
+ let values=Array.from({length:8},()=>['','','','','']);values[0][0]='Monthly Unit Prices of MPF Constituent Funds (October 2026)';
+ x.ctx.SpreadsheetApp.openById=()=>({getSheets:()=>[{getLastRow:()=>8,getLastColumn:()=>5,getRange:()=>({getValues:()=>values})}]});
+ assert.equal(x.ctx.mpfConvertOfficialPriceFile_(url).length,8);assert.deepEqual(removed,['temporary']);
+ assert.throws(()=>x.ctx.mpfConvertOfficialPriceFile_('https://evil.test/file.xls'),/not in official index/);
+ values[0][0]='unexpected';assert.throws(()=>x.ctx.mpfConvertOfficialPriceFile_(url),/Unexpected workbook title/);assert.deepEqual(removed,['temporary','temporary']);
+ bytes=[1,2,3];assert.throws(()=>x.ctx.mpfConvertOfficialPriceFile_(url),/Invalid XLS payload/);assert.equal(removed.length,2);
+});

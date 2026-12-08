@@ -28,3 +28,32 @@ function mpfInspectOfficialSources() {
   if (!table.trim()) throw Error('Empty official fund table');
   return {priceCandidates:files, fundTableCharacters:table.length, targetMonth:mpfTarget_(new Date())};
 }
+
+// Convert a file that was actually linked by the official index. This helper
+// returns source cells for validation only; it never publishes a snapshot.
+// Requires Advanced Drive service v3. The temporary converted file is removed.
+function mpfConvertOfficialPriceFile_(url) {
+  const candidates=mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
+  if (!candidates.some(item=>item.url===url)) throw Error('Price URL not in official index');
+  const response=UrlFetchApp.fetch(url,{muteHttpExceptions:true,followRedirects:false});
+  if(response.getResponseCode()!==200) throw Error('Price download HTTP '+response.getResponseCode());
+  const blob=response.getBlob(), bytes=blob.getBytes();
+  const signature=[0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1];
+  if(bytes.length<8 || bytes.length>12*1024*1024 || signature.some((v,i)=>(bytes[i]&255)!==v)) throw Error('Invalid XLS payload');
+  if(typeof Drive==='undefined' || !Drive.Files || !Drive.Files.create || !Drive.Files.remove) throw Error('Advanced Drive v3 is required');
+  let id;
+  try {
+    blob.setContentType('application/vnd.ms-excel');
+    const created=Drive.Files.create({name:'AVA MPF temporary source conversion',mimeType:'application/vnd.google-apps.spreadsheet'},blob,{fields:'id'});
+    id=created && created.id;if(!id) throw Error('Conversion did not return a file ID');
+    const book=SpreadsheetApp.openById(id), sheets=book.getSheets();
+    if(!sheets.length) throw Error('Converted workbook has no worksheets');
+    const tab=sheets[0], rowCount=tab.getLastRow(), columnCount=tab.getLastColumn();
+    if(rowCount<8 || rowCount>5000 || columnCount<5 || columnCount>50) throw Error('Unexpected workbook dimensions');
+    const values=tab.getRange(1,1,rowCount,5).getValues();
+    if(!String(values[0][0]).startsWith('Monthly Unit Prices of MPF Constituent Funds')) throw Error('Unexpected workbook title');
+    return values;
+  } finally {
+    if(id) Drive.Files.remove(id);
+  }
+}
