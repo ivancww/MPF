@@ -22,7 +22,7 @@ function mpfBusinessDataset_() {
   // Unknown provider remains an explicit group; never infer provider from a similar name.
   const providerId=pid||'unresolved:'+schemeId;
   const officialRisk=String(risk?.[4]||'');
-  const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:null,sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',shortTermVerified:false,shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unverified',link:link?.[4]?'available':'unavailable'}};
+  const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:(link?.[6]&&mpfMpfaUrl_(link[6])?link[6]:null),sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',shortTermVerified:false,shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unverified',link:(link?.[4]&&mpfHttps_(link[4]))||(link?.[6]&&mpfMpfaUrl_(link[6]))?'available':'unavailable'}};
   for(const [period,c,a] of [['1',8,9],['5',10,11],['10',12,13],['inception',14,15]]){f.returns.cumulative[period]=mpfBusinessNumber_(rr?.[c]);f.returns.annualized[period]=mpfBusinessNumber_(rr?.[a]);}
   if(f.fer!=null&&(f.fer<0||f.fer>=100))f.fer=null;
   funds.push(f);
@@ -36,7 +36,14 @@ function mpfSaveBusinessSnapshot_(dataset) {
  const props=mpfProperties_(),text=JSON.stringify(dataset.funds),hash=mpfDigest_(text),id='business:'+dataset.referenceDate+':'+hash;
  const tab=mpfSheet_().getSheetByName('歷史數據');if(!tab)throw Error('Missing 歷史數據');
  const prior=tab.getDataRange().getValues().slice(1).filter(r=>r[0]===id);
- if(!prior.length){const rows=dataset.funds.map(f=>[id,dataset.referenceDate.slice(0,7),'1',JSON.stringify([f.providerId,f.schemeId,f.fundId,f.fundClassId]),'x'+JSON.stringify(f),f.fer,JSON.stringify({officialRisk:f.officialRisk,simplifiedRisk:f.simplifiedRisk}),f.sourceUrl,'官方欄位；缺失欄位獨立標示',hash,new Date()]);tab.getRange(tab.getLastRow()+1,1,rows.length,11).setValues(rows);SpreadsheetApp.flush();}
+ const rows=dataset.funds.map(f=>[id,dataset.referenceDate.slice(0,7),'1',JSON.stringify([f.providerId,f.schemeId,f.fundId,f.fundClassId]),'x'+JSON.stringify(f),f.fer,JSON.stringify({officialRisk:f.officialRisk,simplifiedRisk:f.simplifiedRisk}),f.sourceUrl,'官方欄位；缺失欄位獨立標示',hash,new Date()]);
+ // A retry can finish a truncated prefix, but must never hide corruption or
+ // activate a partial snapshot. Rows from any unrelated snapshot are untouched.
+ if(prior.length>rows.length || prior.some((r,i)=>r[9]!==hash || r[4]!==rows[i][4] || r[3]!==rows[i][3]))throw Error('Conflicting partial snapshot');
+ const remaining=rows.slice(prior.length);
+ if(remaining.length){const start=tab.getLastRow()+1,needed=start+remaining.length-1;
+  if(needed>tab.getMaxRows())tab.insertRowsAfter(tab.getMaxRows(),needed-tab.getMaxRows());
+  tab.getRange(start,1,remaining.length,11).setValues(remaining);SpreadsheetApp.flush();}
  const read=mpfReadBusinessSnapshot_(id);if(JSON.stringify(read.funds)!==JSON.stringify(dataset.funds))throw Error('Business snapshot readback mismatch');
  const current=props.getProperty('MPF_BUSINESS_SNAPSHOT')||'';
  if(current!==id){props.setProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT',current);props.setProperty('MPF_BUSINESS_SNAPSHOT',id);}return id;

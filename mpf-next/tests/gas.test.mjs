@@ -79,7 +79,7 @@ test('price parser preserves rows without translated names and records the missi
 });
 test('business snapshot activation follows readback and corruption prevents rollback',()=>{
  const x=fixture();x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
- const rows=[['header']];x.tabs['歷史數據']={getLastRow:()=>rows.length,getDataRange:()=>({getValues:()=>rows}),getRange:(start,col,count)=>({setValues:values=>values.forEach((v,i)=>rows[start-1+i]=v)})};
+ const rows=[['header']];x.tabs['歷史數據']={getLastRow:()=>rows.length,getMaxRows:()=>1000,getDataRange:()=>({getValues:()=>rows}),getRange:(start,col,count)=>({setValues:values=>values.forEach((v,i)=>rows[start-1+i]=v)})};
  const d={funds:x.d.funds,referenceDate:x.d.referenceDate,issues:[]};const id=x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);assert.equal(rows.length,2);
  x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(rows.length,2);rows[1][4]=rows[1][4].replace('測試基金','損壞基金');assert.throws(()=>x.ctx.mpfRollbackBusinessSnapshot(id),/digest mismatch/);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);
 });
@@ -114,7 +114,7 @@ test('single GAS bundle matches source files',()=>{
 test('official table parser preserves unavailable values and rejects duplicate row IDs',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
  const cells=['<input name="sortlist_checkbox" value="1520">','計劃','<a href="https://www.mpfa.org.hk/x?schId=SCH000000000046">x</a>','基金','','股票','01-04-2017','0','4','0.8','1','2','n.a.','4','5','6','n.a.','8'];
- const row='<tr class="wr">'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+ const row='<tr class="wr">'+cells.map(c=>'<td>'+c+'</td>').join('')+'<td><input cfid="1520"></td></tr>'; 
  const html='最新資料截至2026年10月31日'+row;
  const data=x.ctx.mpfParseFundTable_(html);assert.equal(data.referenceDate,'2026-10-31');assert.equal(data.records[0].annualized[2],null);assert.equal(data.records[0].cumulative[3],8);assert.equal(data.records[0].schemeId,'SCH000000000046');
  assert.throws(()=>x.ctx.mpfParseFundTable_(html+row),/Duplicate/);
@@ -132,4 +132,13 @@ test('monthly update activates a snapshot once and skips subsequent runs',()=>{
  x.ctx.mpfUpdateOfficialPrices_=()=>({ok:true,inserted:3});x.ctx.mpfImportFundTable_=()=>{imports++;return {funds:1}};
  x.ctx.mpfBusinessDataset_=()=>({referenceDate:'2026-11-30',funds:[{name:'test'}]});x.ctx.mpfSaveBusinessSnapshot_=()=>{writes++;return 'snapshot'};x.ctx.mpfLogUpdate_=()=>{};
  assert.equal(x.ctx.mpfRunMonthlyUpdate_().status,'UPDATED');assert.equal(x.props.getProperty('MPF_LAST_COMPLETE_MONTH'),'2026-11');assert.equal(x.ctx.mpfRunMonthlyUpdate_().status,'ALREADY_CURRENT');assert.equal(writes,1);assert.equal(imports,1);
+});
+
+test('snapshot retry completes a partial prefix and expands only the required rows',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const rows=[['header']], d={referenceDate:x.d.referenceDate,issues:[],funds:[x.d.funds[0],{...x.d.funds[0],fundId:'second'}]};let capacity=2,fail=true;
+ x.tabs['歷史數據']={getLastRow:()=>rows.length,getMaxRows:()=>capacity,insertRowsAfter:(at,n)=>{assert.equal(at,capacity);capacity+=n},getDataRange:()=>({getValues:()=>rows}),getRange:(start,col)=>({setValues:values=>{rows[start-1]=values[0];if(fail){fail=false;throw Error('interrupted')}values.forEach((v,i)=>rows[start-1+i]=v)}})};
+ x.props.setProperty('MPF_BUSINESS_SNAPSHOT','previous');assert.throws(()=>x.ctx.mpfSaveBusinessSnapshot_(d),/interrupted/);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),'previous');
+ const id=x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(rows.length,3);assert.equal(capacity,3);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);assert.equal(x.props.getProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT'),'previous');
+ x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT'),'previous');
 });
