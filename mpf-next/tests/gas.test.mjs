@@ -142,3 +142,20 @@ test('snapshot retry completes a partial prefix and expands only the required ro
  const id=x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(rows.length,3);assert.equal(capacity,3);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);assert.equal(x.props.getProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT'),'previous');
  x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT'),'previous');
 });
+
+test('official detail binds scheme and fund names and preserves trustee separately',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ const row=(key,val)=>`<tr class="cf_detail_data"><td>${key}</td><td>${val}</td></tr>`;
+ const html=row('強積金受託人名稱','<a href="http://www.mpfa.org.hk/x?tid=TRU000016">受託人</a>')+row('強積金計劃名稱','<a href="http://www.mpfa.org.hk/x?schId=SCH000046">計劃</a>')+row('成分基金名稱','基金')+row('基金等級','A 類');
+ const d=x.ctx.mpfParseFundDetail_(html,{schemeId:'SCH000046',name:'基金'});assert.equal(d.trusteeId,'TRU000016');assert.equal(d.fundClassLabel,'A 類');
+ assert.throws(()=>x.ctx.mpfParseFundDetail_(html,{schemeId:'SCH000046',name:'另一基金'}),/mismatch/);
+ assert.throws(()=>x.ctx.mpfParseFundDetail_(html,{schemeId:'SCH000047',name:'基金'}),/mismatch/);
+});
+test('unavailable individual fund details do not prevent other records',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ const row=(a,b)=>`<tr class="cf_detail_data"><td>${a}</td><td>${b}</td></tr>`;
+ const html=row('強積金計劃名稱','<a href="?schId=SCH1">P</a>')+row('成分基金名稱','F')+row('基金等級','A');
+ x.ctx.UrlFetchApp={fetchAll:()=>[{getResponseCode:()=>200,getContentText:()=>html},{getResponseCode:()=>404}]};
+ const d={funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',name:'F'},{fundId:'MPFA-TABLE-ROW:2',schemeId:'SCH2',name:'X'}]};
+ const issues=x.ctx.mpfEnrichFundDetails_(d);assert.equal(d.funds[0].fundClassLabel,'A');assert.equal(issues.length,1);assert.equal(d.funds[1].fundClassLabel,undefined);
+});

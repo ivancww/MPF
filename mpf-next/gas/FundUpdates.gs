@@ -89,6 +89,8 @@ function mpfRunMonthlyUpdate_() {
   if(props.getProperty('MPF_LAST_COMPLETE_MONTH')===target)return {ok:true,status:'ALREADY_CURRENT',target};
   const counts=mpfImportFundTable_(parsed),dataset=mpfBusinessDataset_();
   if(dataset.referenceDate!==parsed.referenceDate)throw Error('Fund dataset reference mismatch');
+  dataset.issues=Array.isArray(dataset.issues)?dataset.issues:[];
+  dataset.issues.push(...mpfEnrichFundDetails_(dataset));
   const id='business:'+dataset.referenceDate+':'+mpfDigest_(JSON.stringify(dataset.funds));
   props.setProperty('MPF_BUSINESS_COUNT:'+id,String(dataset.funds.length));
   const snapshotId=mpfSaveBusinessSnapshot_(dataset);
@@ -109,4 +111,26 @@ function mpfInstallDailyUpdate() {
   for(const t of ours.slice(1))ScriptApp.deleteTrigger(t);
   for(const t of triggers.filter(t=>t.getHandlerFunction()==='mpfDailyPriceUpdate_'))ScriptApp.deleteTrigger(t);
  }finally{lock.releaseLock();}
+}
+
+// MPFA detail pages identify trustees separately from providers and expose a
+// class label, which must not be promoted to a stable fund-class ID.
+function mpfParseFundDetail_(html, fund) {
+ if(typeof html!=='string')throw Error('Missing fund detail');
+ const fields={};let m;const rows=/<tr\b[^>]*class=["'][^"']*\bcf_detail_data\b[^"']*["'][^>]*>([\s\S]*?)<\/tr\s*>/gi;
+ while((m=rows.exec(html))) {const cells=[...m[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td\s*>/gi)];if(cells.length>=2)fields[mpfTableText_(cells[0][1])]=cells[1][1];}
+ const scheme=fields['強積金計劃名稱']||'',name=fields['成分基金名稱']||'',trustee=fields['強積金受託人名稱']||'',klass=fields['基金等級']||'';
+ const schemeId=scheme.match(/[?&]schId=(SCH\d+)/i),trusteeId=trustee.match(/[?&]tid=(TRU\d+)/i);
+ const norm=s=>mpfTableText_(s).normalize('NFKC');
+ if(!schemeId||schemeId[1]!==fund.schemeId||norm(name)!==norm(fund.name))throw Error('Fund detail identity mismatch');
+ return {trusteeId:trusteeId?trusteeId[1]:null,trusteeName:norm(trustee)||null,fundClassLabel:norm(klass)||null};
+}
+function mpfEnrichFundDetails_(dataset) {
+ const issues=[],eligible=dataset.funds.filter(f=>/^MPFA-TABLE-ROW:\d+$/.test(f.fundId));
+ for(let i=0;i<eligible.length;i+=20){
+  const group=eligible.slice(i,i+20),requests=group.map(f=>({url:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+f.fundId.slice('MPFA-TABLE-ROW:'.length),muteHttpExceptions:true,followRedirects:false}));
+  let replies;try{replies=UrlFetchApp.fetchAll(requests)}catch(e){group.forEach(f=>issues.push({fundId:f.fundId,code:'DETAIL_FETCH_FAILED'}));continue;}
+  group.forEach((fund,j)=>{try{if(replies[j].getResponseCode()!==200)throw Error('Detail HTTP error');const d=mpfParseFundDetail_(replies[j].getContentText(),fund);fund.trusteeId=d.trusteeId;fund.trusteeName=d.trusteeName;fund.fundClassLabel=d.fundClassLabel;}catch(e){issues.push({fundId:fund.fundId,code:'DETAIL_UNAVAILABLE'});}});
+ }
+ return issues;
 }
