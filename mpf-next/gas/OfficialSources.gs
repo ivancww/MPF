@@ -80,8 +80,25 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
     if (![trusteeEn,schemeEn,schemeZh,fundEn,fundZh].every(Boolean)) throw Error('Missing bilingual identity at row '+(i+1));
     const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
     if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
-    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:'HKD',headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl,identityVerified:false,adjustmentVerified:false});
+    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl,identityVerified:false,adjustmentVerified:false});
   }
   if(!records.length) throw Error('No numeric price records');
   return {month,headingDate:date,records};
+}
+
+// Join only unambiguous scheme/fund names; a name match is a candidate, not
+// proof of fund-class identity or a basis for publishing investment returns.
+function mpfMatchPriceCandidates_(prices, funds) {
+  const norm = value => String(value == null ? '' : value).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const key = (scheme, fund) => JSON.stringify([norm(scheme), norm(fund)]);
+  const index = new Map();
+  funds.forEach(f => {
+    if (!norm(f.scheme) || !norm(f.name) || !f.fundId) return;
+    const k = key(f.scheme, f.name), matches = index.get(k) || [];
+    matches.push(f); index.set(k, matches);
+  });
+  return prices.map(p => {
+    const matches = index.get(key(p.schemeZh, p.fundZh)) || [];
+    return {price:p, status:matches.length === 1 ? 'candidate' : matches.length ? 'ambiguous' : 'unmatched', fundId:matches.length === 1 ? matches[0].fundId : null};
+  });
 }

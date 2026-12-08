@@ -68,7 +68,13 @@ test('converted price parser preserves unverified dates and rejects inconsistent
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
  const cells=Array.from({length:10},()=>['','','','','']);cells[0][0]='Monthly Unit Prices of MPF Constituent Funds (October 2026)';cells[4][3]='as at 30.10.2026';
  cells[7]=['Trustee','Scheme','Fund A',1.25,'3a'];cells[8]=['','計劃','基金 A 類','','4d'];
- const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://example.test');assert.equal(result.records.length,1);assert.equal(result.records[0].headingDate,'2026-10-30');assert.equal(result.records[0].actualPriceDate,null);assert.equal(result.records[0].identityVerified,false);assert.equal(result.records[0].adjustmentVerified,false);
+ const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://example.test');assert.equal(result.records.length,1);assert.equal(result.records[0].headingDate,'2026-10-30');assert.equal(result.records[0].actualPriceDate,null);assert.equal(result.records[0].currency,null);assert.equal(result.records[0].identityVerified,false);assert.equal(result.records[0].adjustmentVerified,false);
  assert.throws(()=>x.ctx.mpfParsePriceWorkbook_(cells,'2026-09','x'),/month mismatch/);
  cells.push(cells[7],cells[8]);assert.throws(()=>x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','x'),/Duplicate/);
 });
+
+ test('price identity matching rejects ambiguous names and keeps matches provisional',()=>{
+ const x=fixture(); vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx); const prices=[{schemeZh:'計劃 A',fundZh:'基金一'},{schemeZh:'計劃 A',fundZh:'基金二'},{schemeZh:'計劃 B',fundZh:'不存在'}];
+ const funds=[{scheme:'計劃 A',name:'基金一',fundId:'1'},{scheme:'計劃 A',name:'基金二',fundId:'2'},{scheme:'計劃 A',name:'基金二',fundId:'3'}];
+ const result=x.ctx.mpfMatchPriceCandidates_(prices,funds); assert.deepEqual(Array.from(result,r=>r.status),['candidate','ambiguous','unmatched']);assert.equal(result[0].fundId,'1');assert.equal(result[1].fundId,null);
+ });
