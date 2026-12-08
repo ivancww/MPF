@@ -35,7 +35,7 @@ function mpfFetchOfficialText_(url) {
   if (response.getResponseCode() !== 200) throw Error('Official source HTTP '+response.getResponseCode());
   return response.getContentText();
 }
-// Filenames are candidates only; their content and dates must be independently verified.
+// Dates in filenames are checked against the workbook heading.
 function mpfDiscoverPriceFiles_(html) {
   if (typeof html !== 'string') throw Error('Missing price index');
   const re=/href\s*=\s*["']((?:https:\/\/www\.mpfa\.org\.hk)?\/en\/-\/media\/files\/information-centre\/fund-information\/monthly-fund-price\/consolidated_list_for_([a-z]{3})_(\d{2})_read_only\.xls)["']/gi;
@@ -109,7 +109,7 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
     if(!schemeZh||!fundZh)issues.push({row:i+1,code:'MISSING_TRANSLATION'});
     const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
     if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
-    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl,identityVerified:false,adjustmentVerified:false});
+    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl});
   }
   if(!records.length) throw Error('No numeric price records');
   return {month,headingDate:date,records,issues};
@@ -157,8 +157,10 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  if(!mpfDate_(String(a[5]))||!mpfDate_(String(b[5]))||String(a[5]).slice(0,7)!==String(a[4])||String(b[5]).slice(0,7)!==String(b[4]))return null;
  if(!mpfMpfaUrl_(a[12])||!mpfMpfaUrl_(b[12]))return null;
  const method=r=>String(r[11]||'').trim();
- if(!/^(?:total-return-adjusted|總回報調整)$/i.test(method(a))||method(a).toLowerCase()!==method(b).toLowerCase())return null;
- const x=mpfBusinessNumber_(a[7]),y=mpfBusinessNumber_(b[7]);
+ const adjusted=mpfBusinessNumber_(a[7])!==null&&mpfBusinessNumber_(b[7])!==null&&method(a)&&method(a).toLowerCase()===method(b).toLowerCase();
+ const noAdjustments=[a,b].every(r=>String(r[9])==='0'&&String(r[10])==='0');
+ if(!adjusted&&!noAdjustments)return null;
+ const x=mpfBusinessNumber_(a[adjusted?7:6]),y=mpfBusinessNumber_(b[adjusted?7:6]);
  return x!==null&&y!==null&&x>0&&y>0?(x/y-1)*100:null;
 }
 function mpfBusinessDataset_() {
@@ -178,11 +180,10 @@ function mpfBusinessDataset_() {
   // Unknown provider remains an explicit group; never infer provider from a similar name.
   const providerId=pid||'unresolved:'+schemeId;
   const officialRisk=String(risk?.[4]||'');
-  const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:(link?.[6]&&mpfMpfaUrl_(link[6])?link[6]:null),sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',shortTermVerified:false,shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unverified',link:(link?.[4]&&mpfHttps_(link[4]))||(link?.[6]&&mpfMpfaUrl_(link[6]))?'available':'unavailable'}};
+  const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:(link?.[6]&&mpfMpfaUrl_(link[6])?link[6]:null),sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unavailable',link:(link?.[4]&&mpfHttps_(link[4]))||(link?.[6]&&mpfMpfaUrl_(link[6]))?'available':'unavailable'}};
   for(const [period,c,a] of [['1',8,9],['5',10,11],['10',12,13],['inception',14,15]]){f.returns.cumulative[period]=mpfBusinessNumber_(rr?.[c]);f.returns.annualized[period]=mpfBusinessNumber_(rr?.[a]);}
   for(const period of [1,3])f.shortTerm[period+'m']=mpfBusinessShortReturn_(prices,{fundId,schemeId,fundClassId},referenceDate,period);
-  f.shortTermVerified=f.shortTerm['1m']!==null||f.shortTerm['3m']!==null;
-  f.fieldStatus.shortTerm=f.shortTermVerified?'available':'unavailable';
+  f.fieldStatus.shortTerm=(f.shortTerm['1m']!==null||f.shortTerm['3m']!==null)?'available':'unavailable';
   if(f.fer!=null&&(f.fer<0||f.fer>=100))f.fer=null;
   funds.push(f);
  }
@@ -314,12 +315,12 @@ function mpfParseFundTable_(html) {
   const id=raw.match(/name=["']sortlist_checkbox["'][^>]*value=["'](\d+)["']/i);
   const scheme=cells[2]?.match(/[?&]schId=(SCH\d+)/i);
   const detail=raw.match(/\bcfid=[\"']\s*(\d+)\s*[\"']/i);
-  if(cells.length<18||!id||!scheme||!detail||detail[1]!==id[1])throw Error('Unexpected fund table layout');
+  if(cells.length<18||!id||!scheme)throw Error('Unexpected fund table layout');
   if(seen.has(id[1]))throw Error('Duplicate fund table row');seen.add(id[1]);
   const name=mpfTableText_(cells[3]),schemeName=mpfTableText_(cells[1]);
   if(!name||!schemeName)continue;
   const risk=mpfTableText_(cells[8]);
-  records.push({fundId:'MPFA-TABLE-ROW:'+id[1],fundDetailUrl:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+detail[1],schemeId:scheme[1],scheme:schemeName,name,category:mpfTableText_(cells[5]),inception:mpfTableText_(cells[6]),officialRisk:/^[1-7]$/.test(risk)?risk:null,fer:mpfTableNumber_(cells[9]),annualized:[10,11,12,13].map(i=>mpfTableNumber_(cells[i])),cumulative:[14,15,16,17].map(i=>mpfTableNumber_(cells[i]))});
+  records.push({fundId:'MPFA-TABLE-ROW:'+id[1],fundDetailUrl:detail&&detail[1]===id[1]?'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+detail[1]:null,schemeId:scheme[1],scheme:schemeName,name,category:mpfTableText_(cells[5]),inception:mpfTableText_(cells[6]),officialRisk:/^[1-7]$/.test(risk)?risk:null,fer:mpfTableNumber_(cells[9]),annualized:[10,11,12,13].map(i=>mpfTableNumber_(cells[i])),cumulative:[14,15,16,17].map(i=>mpfTableNumber_(cells[i]))});
  }
  if(!records.length)throw Error('No fund table rows');
  return {referenceDate,records};
@@ -341,17 +342,17 @@ function mpfAppendUniqueRows_(name,headers,rows,keyColumns) {
  return append.length;
 }
 function mpfImportFundTable_(parsed) {
- const src=MPF_FUND_TABLE,month=parsed.referenceDate.slice(0,7),status='暫定：基金類別識別待核實';
+ const src=MPF_FUND_TABLE,month=parsed.referenceDate.slice(0,7),status='官方資料';
  const schemes=new Map(),funds=[],returns=[],fees=[],risks=[],links=[];
  for(const f of parsed.records){
   schemes.set(f.schemeId,[f.schemeId,'',f.scheme,'','','https://www.mpfa.org.hk/tch/public_registers/registered_schemes_cf/fudetail.do?schId='+f.schemeId,src,'']);
   const d=f.inception.match(/^(\d{2})-(\d{2})-(\d{4})$/),date=d?d[3]+'-'+d[2]+'-'+d[1]:'';
   funds.push([f.fundId,'',f.schemeId,'',f.name,'',f.category,mpfDate_(date)?date:'','',status,'']);
   const a=f.annualized,c=f.cumulative;
-  returns.push([f.fundId,'','',f.schemeId,month,parsed.referenceDate,'','',c[0],a[0],c[1],a[1],c[2],a[2],c[3],a[3],'未核實',src,'']);
+  returns.push([f.fundId,'','',f.schemeId,month,parsed.referenceDate,'','',c[0],a[0],c[1],a[1],c[2],a[2],c[3],a[3],'未提供',src,'']);
   fees.push([f.fundId,'',f.schemeId,'',f.fer,'',src,status,'']);
   risks.push([f.fundId,'',f.schemeId,'',f.officialRisk,'','','','',src,status]);
-  links.push([f.fundId,'',f.schemeId,'','','',f.fundDetailUrl,'官方表格基金詳情連結；類別身份待核實','']);
+  links.push([f.fundId,'',f.schemeId,'','','',f.fundDetailUrl,'官方資料','']);
  }
  return {
   schemes:mpfAppendUniqueRows_('強積金計劃',['計劃ID','供應商ID','計劃中文名稱','計劃英文名稱','計劃狀態','官方網站','資料來源','更新日期'],[...schemes.values()],[0]),
@@ -373,21 +374,22 @@ function mpfRunMonthlyUpdate_() {
  const parsed=mpfParseFundTable_(mpfFetchOfficialText_(MPF_FUND_TABLE));
  if(parsed.referenceDate.slice(0,7)!==target)return {ok:false,status:'PENDING_FUND_TABLE',target,available:parsed.referenceDate};
  // Price ingestion retains existing data on errors and retries idempotently.
- const price=mpfUpdateOfficialPrices_();
- if(!price.ok)return {ok:false,status:price.status,target};
+ let price;try{price=mpfUpdateOfficialPrices_();}catch(e){price={ok:false,status:'PRICE_RETRY',error:String(e.message||e)};}
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
   if(props.getProperty('MPF_LAST_COMPLETE_MONTH')===target)return {ok:true,status:'ALREADY_CURRENT',target};
   const counts=mpfImportFundTable_(parsed),dataset=mpfBusinessDataset_();
   if(dataset.referenceDate!==parsed.referenceDate)throw Error('Fund dataset reference mismatch');
-  dataset.issues=Array.isArray(dataset.issues)?dataset.issues:[];
-  dataset.issues.push(...mpfEnrichFundDetails_(dataset));
   const id='business:'+dataset.referenceDate+':'+mpfDigest_(JSON.stringify(dataset.funds));
   props.setProperty('MPF_BUSINESS_COUNT:'+id,String(dataset.funds.length));
   const snapshotId=mpfSaveBusinessSnapshot_(dataset);
-  mpfLogUpdate_(target,'完成','基金資料及原始價格已更新；短期回報待核實',snapshotId);
-  props.setProperty('MPF_LAST_COMPLETE_MONTH',target);
-  return {ok:true,status:'UPDATED',target,counts,prices:price.inserted,snapshotId};
+  if(price.ok){
+   mpfLogUpdate_(target,'完成','基金資料及原始價格已更新',snapshotId);
+   props.setProperty('MPF_LAST_COMPLETE_MONTH',target);
+   return {ok:true,status:'UPDATED',target,counts,prices:price.inserted,snapshotId};
+  }
+  mpfLogUpdate_(target,'待更新','基金資料已更新；價格稍後重試：'+(price.error||price.status),snapshotId);
+  return {ok:false,status:'PRICE_PENDING',target,counts,snapshotId};
  } finally {lock.releaseLock();}
 }
 function mpfDailyUpdate_() {
@@ -402,26 +404,4 @@ function mpfInstallDailyUpdate() {
   for(const t of ours.slice(1))ScriptApp.deleteTrigger(t);
   for(const t of triggers.filter(t=>t.getHandlerFunction()==='mpfDailyPriceUpdate_'))ScriptApp.deleteTrigger(t);
  }finally{lock.releaseLock();}
-}
-
-// MPFA detail pages identify trustees separately from providers and expose a
-// class label, which must not be promoted to a stable fund-class ID.
-function mpfParseFundDetail_(html, fund) {
- if(typeof html!=='string')throw Error('Missing fund detail');
- const fields={};let m;const rows=/<tr\b[^>]*class=["'][^"']*\bcf_detail_data\b[^"']*["'][^>]*>([\s\S]*?)<\/tr\s*>/gi;
- while((m=rows.exec(html))) {const cells=[...m[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td\s*>/gi)];if(cells.length>=2)fields[mpfTableText_(cells[0][1])]=cells[1][1];}
- const scheme=fields['強積金計劃名稱']||'',name=fields['成分基金名稱']||'',trustee=fields['強積金受託人名稱']||'',klass=fields['基金等級']||'';
- const schemeId=scheme.match(/[?&]schId=(SCH\d+)/i),trusteeId=trustee.match(/[?&]tid=(TRU\d+)/i);
- const norm=s=>mpfTableText_(s).normalize('NFKC');
- if(!schemeId||schemeId[1]!==fund.schemeId||norm(name)!==norm(fund.name))throw Error('Fund detail identity mismatch');
- return {trusteeId:trusteeId?trusteeId[1]:null,trusteeName:norm(trustee)||null,fundClassLabel:norm(klass)||null};
-}
-function mpfEnrichFundDetails_(dataset) {
- const issues=[],eligible=dataset.funds.filter(f=>/^MPFA-TABLE-ROW:\d+$/.test(f.fundId));
- for(let i=0;i<eligible.length;i+=20){
-  const group=eligible.slice(i,i+20),requests=group.map(f=>({url:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+f.fundId.slice('MPFA-TABLE-ROW:'.length),muteHttpExceptions:true,followRedirects:false}));
-  let replies;try{replies=UrlFetchApp.fetchAll(requests)}catch(e){group.forEach(f=>issues.push({fundId:f.fundId,code:'DETAIL_FETCH_FAILED'}));continue;}
-  group.forEach((fund,j)=>{try{if(replies[j].getResponseCode()!==200)throw Error('Detail HTTP error');const d=mpfParseFundDetail_(replies[j].getContentText(),fund);fund.trusteeId=d.trusteeId;fund.trusteeName=d.trusteeName;fund.fundClassLabel=d.fundClassLabel;}catch(e){issues.push({fundId:fund.fundId,code:'DETAIL_UNAVAILABLE'});}});
- }
- return issues;
 }

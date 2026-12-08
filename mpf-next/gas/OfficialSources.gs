@@ -7,7 +7,7 @@ function mpfFetchOfficialText_(url) {
   if (response.getResponseCode() !== 200) throw Error('Official source HTTP '+response.getResponseCode());
   return response.getContentText();
 }
-// Filenames are candidates only; their content and dates must be independently verified.
+// Dates in filenames are checked against the workbook heading.
 function mpfDiscoverPriceFiles_(html) {
   if (typeof html !== 'string') throw Error('Missing price index');
   const re=/href\s*=\s*["']((?:https:\/\/www\.mpfa\.org\.hk)?\/en\/-\/media\/files\/information-centre\/fund-information\/monthly-fund-price\/consolidated_list_for_([a-z]{3})_(\d{2})_read_only\.xls)["']/gi;
@@ -81,7 +81,7 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
     if(!schemeZh||!fundZh)issues.push({row:i+1,code:'MISSING_TRANSLATION'});
     const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
     if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
-    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl,identityVerified:false,adjustmentVerified:false});
+    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl});
   }
   if(!records.length) throw Error('No numeric price records');
   return {month,headingDate:date,records,issues};

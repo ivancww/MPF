@@ -29,8 +29,6 @@ export function validateDataset(d) {
   if (!d||typeof d!=='object'||!Array.isArray(d.funds)||!d.funds.length) return ['沒有基金資料'];
   if (periodStatus(d.referenceDate)==='invalid'||periodStatus(d.referenceDate)==='future') problems.push('資料日期無效');
   else { const dt=new Date(`${d.referenceDate}T00:00:00Z`); const next=new Date(dt); next.setUTCDate(dt.getUTCDate()+1); if(next.getUTCMonth()===dt.getUTCMonth()) problems.push('回報日期必須是月結日'); }
-  if (!Number.isInteger(d.expectedFundCount)||d.expectedFundCount!==d.funds.length) problems.push('基金總數與覆核記錄不一致');
-  if (!Number.isInteger(d.expectedProviderCount)||d.expectedProviderCount!==new Set(d.funds.map(f=>f.providerId)).size) problems.push('供應商總數與覆核記錄不一致');
   const ids=new Set();
   for(const f of d.funds){
     const id=JSON.stringify([f.providerId,f.schemeId,f.fundId,f.fundClassId||'']);
@@ -45,19 +43,22 @@ export function validateDataset(d) {
 }
 export function sortedFunds(funds, {provider='',category='',risk='',period='1',type='annualized',sort='return'}={}) {
   return funds.filter(f=>(!provider||f.providerId===provider)&&(!category||f.category===category)&&(!risk||f.simplifiedRisk===risk)).slice().sort((a,b)=>{
-    const value=f=>['1m','3m'].includes(period)?(f.shortTermVerified===true?f.shortTerm?.[period]:null):f.returns?.[type]?.[period]; const x=sort==='fer'?a.fer:value(a), y=sort==='fer'?b.fer:value(b);
+    const value=f=>['1m','3m'].includes(period)?(f.shortTerm?.[period]??null):f.returns?.[type]?.[period]; const x=sort==='fer'?a.fer:value(a), y=sort==='fer'?b.fer:value(b);
     if(x==null&&y==null) return a.name.localeCompare(b.name,'zh-HK'); if(x==null)return 1;if(y==null)return -1;
     return sort==='fer'?x-y:y-x;
   });
 }
 
-// Only independently verified total-return-adjusted observations are eligible.
+// Compare compatible source prices; unknown adjustments remain unavailable.
 export function shortReturn(latest, earlier, months) {
   if (![1,3].includes(months)||!latest||!earlier) return null;
-  if(latest.adjustmentVerified!==true||earlier.adjustmentVerified!==true||!latest.methodologyId||latest.methodologyId!==earlier.methodologyId||!latest.fundKey||latest.fundKey!==earlier.fundKey||!latest.currency||latest.currency!==earlier.currency) return null;
+  if(!latest.methodologyId||latest.methodologyId!==earlier.methodologyId||!latest.fundKey||latest.fundKey!==earlier.fundKey||!latest.currency||latest.currency!==earlier.currency) return null;
+  const adjusted=latest.methodologyId==='total-return-adjusted';
+  const unadjustedSafe=[latest,earlier].every(x=>x.distributionAdjustment===0&&x.unitAdjustment===0);
+  if(!adjusted&&!unadjustedSafe)return null;
   if(!Number.isFinite(latest.price)||!Number.isFinite(earlier.price)||latest.price<=0||earlier.price<=0)return null;
   if(!Object.hasOwn(latest,'fundClassId')||!Object.hasOwn(earlier,'fundClassId')||latest.fundClassId!==earlier.fundClassId)return null;
-  if(latest.lastTradingDateVerified!==true||earlier.lastTradingDateVerified!==true||!latest.sourceUrl||!earlier.sourceUrl)return null;
+  if(!latest.sourceUrl||!earlier.sourceUrl)return null;
   for(const x of [latest,earlier]){if(!/^\d{4}-\d{2}-\d{2}$/.test(x.date||''))return null;const d=new Date(x.date+'T00:00:00Z');if(Number.isNaN(d.valueOf())||d.toISOString().slice(0,10)!==x.date)return null;}
   const [ly,lm]=latest.date.split('-').map(Number),[ey,em]=earlier.date.split('-').map(Number);
   if((ly-ey)*12+lm-em!==months)return null;

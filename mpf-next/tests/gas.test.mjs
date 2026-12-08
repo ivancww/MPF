@@ -60,7 +60,7 @@ test('converted price parser preserves unverified dates and rejects inconsistent
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
  const cells=Array.from({length:10},()=>['','','','','']);cells[0][0]='Monthly Unit Prices of MPF Constituent Funds (October 2026)';cells[4][3]='as at 30.10.2026';
  cells[7]=['Trustee','Scheme','Fund A',1.25,'3a'];cells[8]=['','計劃','基金 A 類','','4d'];
- const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://example.test');assert.equal(result.records.length,1);assert.equal(result.records[0].headingDate,'2026-10-30');assert.equal(result.records[0].actualPriceDate,null);assert.equal(result.records[0].currency,null);assert.equal(result.records[0].identityVerified,false);assert.equal(result.records[0].adjustmentVerified,false);
+ const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://example.test');assert.equal(result.records.length,1);assert.equal(result.records[0].headingDate,'2026-10-30');assert.equal(result.records[0].actualPriceDate,null);assert.equal(result.records[0].currency,null);
  assert.throws(()=>x.ctx.mpfParsePriceWorkbook_(cells,'2026-09','x'),/month mismatch/);
  cells.push(cells[7],cells[8]);assert.throws(()=>x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','x'),/Duplicate/);
 });
@@ -82,7 +82,7 @@ test('business adapter retains official returns when provider and prices are unr
 test('price parser preserves rows without translated names and records the missing field',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
  const cells=Array.from({length:9},()=>[]);cells[0]=['Monthly Unit Prices of MPF Constituent Funds'];cells[4]=['','','','as at 30.10.2026'];cells[7]=['Trustee','Scheme','Fund',1];cells[8]=['','','',null];
- const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://www.mpfa.org.hk/source');assert.equal(result.records.length,1);assert.equal(result.issues[0].code,'MISSING_TRANSLATION');assert.equal(result.records[0].identityVerified,false);
+ const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://www.mpfa.org.hk/source');assert.equal(result.records.length,1);assert.equal(result.issues[0].code,'MISSING_TRANSLATION');
 });
 test('business snapshot activation follows readback and corruption prevents rollback',()=>{
  const x=fixture();x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
@@ -130,7 +130,7 @@ test('monthly update leaves snapshot untouched when source or price is pending',
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
  x.ctx.mpfTarget_=()=> '2026-11';x.props.setProperty('MPF_BUSINESS_SNAPSHOT','previous');x.ctx.mpfFetchOfficialText_=()=>'';
  x.ctx.mpfParseFundTable_=()=>({referenceDate:'2026-10-31',records:[]});assert.equal(x.ctx.mpfRunMonthlyUpdate_().status,'PENDING_FUND_TABLE');
- x.ctx.mpfParseFundTable_=()=>({referenceDate:'2026-11-30',records:[]});x.ctx.mpfUpdateOfficialPrices_=()=>({ok:false,status:'PENDING'});assert.equal(x.ctx.mpfRunMonthlyUpdate_().status,'PENDING');assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),'previous');
+ x.ctx.mpfParseFundTable_=()=>({referenceDate:'2026-11-30',records:[]});x.ctx.mpfUpdateOfficialPrices_=()=>({ok:false,status:'PENDING'});x.ctx.mpfImportFundTable_=()=>({});x.ctx.mpfBusinessDataset_=()=>({referenceDate:'2026-11-30',funds:[{name:'fund'}]});x.ctx.mpfSaveBusinessSnapshot_=()=> 'new';x.ctx.mpfLogUpdate_=()=>{};assert.equal(x.ctx.mpfRunMonthlyUpdate_().status,'PRICE_PENDING');assert.equal(x.props.getProperty('MPF_LAST_COMPLETE_MONTH'),undefined);
 });
 
 test('monthly update activates a snapshot once and skips subsequent runs',()=>{
@@ -150,23 +150,6 @@ test('snapshot retry completes a partial prefix and expands only the required ro
  x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_PREVIOUS_BUSINESS_SNAPSHOT'),'previous');
 });
 
-test('official detail binds scheme and fund names and preserves trustee separately',()=>{
- const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
- const row=(key,val)=>`<tr class="cf_detail_data"><td>${key}</td><td>${val}</td></tr>`;
- const html=row('強積金受託人名稱','<a href="http://www.mpfa.org.hk/x?tid=TRU000016">受託人</a>')+row('強積金計劃名稱','<a href="http://www.mpfa.org.hk/x?schId=SCH000046">計劃</a>')+row('成分基金名稱','基金')+row('基金等級','A 類');
- const d=x.ctx.mpfParseFundDetail_(html,{schemeId:'SCH000046',name:'基金'});assert.equal(d.trusteeId,'TRU000016');assert.equal(d.fundClassLabel,'A 類');
- assert.throws(()=>x.ctx.mpfParseFundDetail_(html,{schemeId:'SCH000046',name:'另一基金'}),/mismatch/);
- assert.throws(()=>x.ctx.mpfParseFundDetail_(html,{schemeId:'SCH000047',name:'基金'}),/mismatch/);
-});
-test('unavailable individual fund details do not prevent other records',()=>{
- const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
- const row=(a,b)=>`<tr class="cf_detail_data"><td>${a}</td><td>${b}</td></tr>`;
- const html=row('強積金計劃名稱','<a href="?schId=SCH1">P</a>')+row('成分基金名稱','F')+row('基金等級','A');
- x.ctx.UrlFetchApp={fetchAll:()=>[{getResponseCode:()=>200,getContentText:()=>html},{getResponseCode:()=>404}]};
- const d={funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',name:'F'},{fundId:'MPFA-TABLE-ROW:2',schemeId:'SCH2',name:'X'}]};
- const issues=x.ctx.mpfEnrichFundDetails_(d);assert.equal(d.funds[0].fundClassLabel,'A');assert.equal(issues.length,1);assert.equal(d.funds[1].fundClassLabel,undefined);
-});
-
 test('short-term returns use comparable adjusted prices only, with unavailable fields isolated',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
  const row=(month,date,price)=>['f1','A','s1','',month,date,price,price,'HKD','','','total-return-adjusted','https://www.mpfa.org.hk/source'];
@@ -176,4 +159,12 @@ test('short-term returns use comparable adjusted prices only, with unavailable f
  assert.equal(x.ctx.mpfBusinessShortReturn_([a,b,b],identity,'2026-10-31',1),null);
  const other=b.slice();other[8]='USD';assert.equal(x.ctx.mpfBusinessShortReturn_([a,other],identity,'2026-10-31',1),null);
  const changed=b.slice();changed[11]='raw';assert.equal(x.ctx.mpfBusinessShortReturn_([a,changed],identity,'2026-10-31',1),null);
+});
+
+test('compatible raw prices can be compared when no adjustments apply',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const row=(month,date,price)=>['f1','A','s1','',month,date,price,'','HKD',0,0,'raw','https://www.mpfa.org.hk/source'];
+ const a=row('2026-10','2026-10-30',110),b=row('2026-09','2026-09-30',100),id={fundId:'f1',schemeId:'s1',fundClassId:'A'};
+ assert.ok(Math.abs(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1)-10)<1e-9);
+ b[9]='';assert.equal(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1),null);
 });
