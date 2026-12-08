@@ -36,3 +36,14 @@ test('official price discovery deduplicates and orders links and rejects other h
  let files=x.ctx.mpfDiscoverPriceFiles_(html);assert.equal(files.length,2);assert.equal(files[0].month,'2026-10');assert.equal(files[1].month,'2025-11');
  assert.throws(()=>x.ctx.mpfDiscoverPriceFiles_(null),/Missing/);
 });
+
+test('private snapshot RPC requires the configured active owner before reading',()=>{
+ const x=fixture();let email='';x.ctx.Session={getActiveUser:()=>({getEmail:()=>email})};
+ vm.runInContext(fs.readFileSync(new URL('../gas/PrivateRead.gs',import.meta.url),'utf8'),x.ctx);
+ let calls=0;x.ctx.mpfReadSnapshot_=()=>{calls++;return {referenceDate:'2026-10-31',funds:[]}};
+ assert.throws(()=>x.ctx.mpfPrivateSnapshot(),/PRIVATE_AUTH_REQUIRED/);assert.equal(calls,0);
+ x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');email='other@example.test';
+ assert.throws(()=>x.ctx.mpfPrivateSnapshot(),/PRIVATE_AUTH_REQUIRED/);assert.equal(calls,0);
+ email='OWNER@example.test';x.props.setProperty('MPF_ACTIVE_SNAPSHOT','approved');
+ assert.equal(x.ctx.mpfPrivateSnapshot().ok,true);assert.equal(calls,1);
+});
