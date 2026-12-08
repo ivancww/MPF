@@ -28,3 +28,11 @@ test('publication rejects short returns before price reconciliation exists',()=>
 test('status-only trigger cannot be installed as automatic retrieval',()=>{let x=fixture();assert.throws(()=>x.ctx.mpfInstallDailyCheck(),/status-only trigger disabled/)});
 
 test('GET does not disclose data even when publication flag is set',()=>{let x=fixture();x.stage();x.props.setProperty('ENABLE_VERIFIED_PUBLICATION','YES');x.ctx.mpfPublishManualSnapshot();assert.deepEqual(JSON.parse(x.ctx.doGet().text),{ok:false,code:'PRIVATE_AUTH_REQUIRED'})});
+
+test('official price discovery deduplicates and orders links and rejects other hosts',()=>{
+ let x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
+ let path='/en/-/media/files/information-centre/fund-information/monthly-fund-price/consolidated_list_for_';
+ let html=`<a href="${path}oct_26_read_only.xls">x</a><a href="${path}oct_26_read_only.xls">x</a><a href="https://www.mpfa.org.hk${path}nov_25_read_only.xls">x</a><a href="https://evil.test${path}nov_26_read_only.xls">x</a>`;
+ let files=x.ctx.mpfDiscoverPriceFiles_(html);assert.equal(files.length,2);assert.equal(files[0].month,'2026-10');assert.equal(files[1].month,'2025-11');
+ assert.throws(()=>x.ctx.mpfDiscoverPriceFiles_(null),/Missing/);
+});
