@@ -33,6 +33,13 @@ test('private snapshot RPC requires the configured active owner before reading',
  assert.equal(x.ctx.mpfPrivateSnapshot().ok,true);assert.equal(calls,1);
 });
 
+test('private reading uses existing business sheets when no snapshot is present',()=>{
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');
+ vm.runInContext(fs.readFileSync(new URL('../gas/PrivateRead.gs',import.meta.url),'utf8'),x.ctx);
+ let reads=0;x.ctx.mpfBusinessDataset_=()=>{reads++;return {funds:[{name:'existing'}]}};
+ assert.equal(x.ctx.mpfPrivateSnapshot().dataset.funds[0].name,'existing');assert.equal(reads,1);
+});
+
 test('official XLS conversion uses Drive v3 and removes only its temporary file',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
  const url='https://www.mpfa.org.hk/en/-/media/files/information-centre/fund-information/monthly-fund-price/consolidated_list_for_oct_26_read_only.xls';
@@ -69,7 +76,7 @@ test('business adapter retains official returns when provider and prices are unr
  x.tabs['強積金計劃']=sheet([['header'],['s1','','計劃一']]);x.tabs['供應商']=sheet([['header']]);
  x.tabs['基金資料']=sheet([['header'],['f1','','s1','','基金一','','股票基金','2020-01-01']]);
  x.tabs['基金回報']=sheet([['header'],['f1','','','s1','2026-10','2026-10-31',null,null,10,10,30,5,null,null,50,6,'未核實','https://mfp.mpfa.org.hk/tch/mpp_list.jsp']]);
- x.tabs['基金費用']=sheet([['header'],['f1','','s1','',0.8]]);x.tabs['基金風險']=sheet([['header'],['f1','','s1','','5']]);x.tabs['官方網站']=sheet([['header']]);
+ x.tabs['每月基金價格']=sheet([['header']]);x.tabs['基金費用']=sheet([['header'],['f1','','s1','',0.8]]);x.tabs['基金風險']=sheet([['header'],['f1','','s1','','5']]);x.tabs['官方網站']=sheet([['header']]);
  const d=x.ctx.mpfBusinessDataset_();assert.equal(d.funds.length,1);assert.equal(d.funds[0].returns.annualized['1'],10);assert.equal(d.funds[0].fer,0.8);assert.equal(d.funds[0].shortTerm['1m'],null);assert.equal(d.funds[0].fieldStatus.provider,'unresolved');
 });
 test('price parser preserves rows without translated names and records the missing field',()=>{
@@ -158,4 +165,15 @@ test('unavailable individual fund details do not prevent other records',()=>{
  x.ctx.UrlFetchApp={fetchAll:()=>[{getResponseCode:()=>200,getContentText:()=>html},{getResponseCode:()=>404}]};
  const d={funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',name:'F'},{fundId:'MPFA-TABLE-ROW:2',schemeId:'SCH2',name:'X'}]};
  const issues=x.ctx.mpfEnrichFundDetails_(d);assert.equal(d.funds[0].fundClassLabel,'A');assert.equal(issues.length,1);assert.equal(d.funds[1].fundClassLabel,undefined);
+});
+
+test('short-term returns use comparable adjusted prices only, with unavailable fields isolated',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const row=(month,date,price)=>['f1','A','s1','',month,date,price,price,'HKD','','','total-return-adjusted','https://www.mpfa.org.hk/source'];
+ const identity={fundId:'f1',schemeId:'s1',fundClassId:'A'},a=row('2026-10','2026-10-30',110),b=row('2026-09','2026-09-30',100),c=row('2026-07','2026-07-31',80);
+ assert.ok(Math.abs(x.ctx.mpfBusinessShortReturn_([a,b,c],identity,'2026-10-31',1)-10)<1e-9);
+ assert.ok(Math.abs(x.ctx.mpfBusinessShortReturn_([a,b,c],identity,'2026-10-31',3)-37.5)<1e-9);
+ assert.equal(x.ctx.mpfBusinessShortReturn_([a,b,b],identity,'2026-10-31',1),null);
+ const other=b.slice();other[8]='USD';assert.equal(x.ctx.mpfBusinessShortReturn_([a,other],identity,'2026-10-31',1),null);
+ const changed=b.slice();changed[11]='raw';assert.equal(x.ctx.mpfBusinessShortReturn_([a,changed],identity,'2026-10-31',1),null);
 });

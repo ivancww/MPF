@@ -6,9 +6,29 @@ function mpfBusinessRows_(name) {
  const rows=tab.getDataRange().getValues();return rows.slice(1).filter(r=>r.some(v=>v!==''&&v!=null));
 }
 function mpfBusinessNumber_(value) {if(value===''||value==null||typeof value==='boolean')return null;const n=Number(String(value).replace(/%$/,''));return Number.isFinite(n)?n:null;}
+// A return is available only when both rows explicitly provide a comparable
+// total-return-adjusted price, currency, actual pricing date and source.
+function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
+ if(![1,3].includes(months)||!mpfDate_(referenceDate))return null;
+ const parts=referenceDate.slice(0,7).split('-').map(Number), target=parts[0]*12+parts[1];
+ const byMonth=offset=>rows.filter(r=>{
+  const m=String(r[4]||'').match(/^(\d{4})-(\d{2})$/);
+  return m && Number(m[1])*12+Number(m[2])===target-offset && String(r[0]||'')===identity.fundId && String(r[2]||'')===identity.schemeId && String(r[1]||'')===identity.fundClassId;
+ });
+ const latest=byMonth(0),earlier=byMonth(months);if(latest.length!==1||earlier.length!==1)return null;
+ const a=latest[0],b=earlier[0];
+ if(!identity.fundId||!identity.schemeId||!a[8]||a[8]!==b[8])return null;
+ if(!mpfDate_(String(a[5]))||!mpfDate_(String(b[5]))||String(a[5]).slice(0,7)!==String(a[4])||String(b[5]).slice(0,7)!==String(b[4]))return null;
+ if(!mpfMpfaUrl_(a[12])||!mpfMpfaUrl_(b[12]))return null;
+ const method=r=>String(r[11]||'').trim();
+ if(!/^(?:total-return-adjusted|總回報調整)$/i.test(method(a))||method(a).toLowerCase()!==method(b).toLowerCase())return null;
+ const x=mpfBusinessNumber_(a[7]),y=mpfBusinessNumber_(b[7]);
+ return x!==null&&y!==null&&x>0&&y>0?(x/y-1)*100:null;
+}
 function mpfBusinessDataset_() {
  const schemes=new Map(mpfBusinessRows_('強積金計劃').map(r=>[String(r[0]),r]));
  const providers=new Map(mpfBusinessRows_('供應商').map(r=>[String(r[0]),r]));
+ const prices=mpfBusinessRows_('每月基金價格');
  const returns=mpfBusinessRows_('基金回報'), dates=returns.map(r=>String(r[5]||'')).filter(mpfDate_).sort();
  const referenceDate=dates.at(-1);if(!referenceDate)throw Error('No dated official returns');
  const indexed=(name)=>new Map(mpfBusinessRows_(name).map(r=>[JSON.stringify([String(r[0]),String(r[2]||''),String(r[1]||'')]),r]));
@@ -24,6 +44,9 @@ function mpfBusinessDataset_() {
   const officialRisk=String(risk?.[4]||'');
   const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:(link?.[6]&&mpfMpfaUrl_(link[6])?link[6]:null),sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',shortTermVerified:false,shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unverified',link:(link?.[4]&&mpfHttps_(link[4]))||(link?.[6]&&mpfMpfaUrl_(link[6]))?'available':'unavailable'}};
   for(const [period,c,a] of [['1',8,9],['5',10,11],['10',12,13],['inception',14,15]]){f.returns.cumulative[period]=mpfBusinessNumber_(rr?.[c]);f.returns.annualized[period]=mpfBusinessNumber_(rr?.[a]);}
+  for(const period of [1,3])f.shortTerm[period+'m']=mpfBusinessShortReturn_(prices,{fundId,schemeId,fundClassId},referenceDate,period);
+  f.shortTermVerified=f.shortTerm['1m']!==null||f.shortTerm['3m']!==null;
+  f.fieldStatus.shortTerm=f.shortTermVerified?'available':'unavailable';
   if(f.fer!=null&&(f.fer<0||f.fer>=100))f.fer=null;
   funds.push(f);
  }
