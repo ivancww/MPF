@@ -109,16 +109,42 @@ function mpfRunMonthlyUpdate_() {
   return {ok:false,status:'PRICE_PENDING',target,counts,snapshotId};
  } finally {lock.releaseLock();}
 }
+// A short lock protects a lease for the whole operation; the actual sheet
+// operations have their own locks. A stale lease expires after a failed run.
 function mpfDailyUpdate_() {
- try{return mpfRunMonthlyUpdate_();}catch(e){try{mpfLogUpdate_(mpfTarget_(new Date()),'失敗',e.message,'');}catch(_){}throw e;}
+ const lock=LockService.getScriptLock(),props=mpfProperties_();
+ const token=Utilities.getUuid(),now=Date.now();lock.waitLock(30000);
+ try {
+  const expiry=Number(props.getProperty('MPF_UPDATE_LEASE_UNTIL')||0);
+  if(expiry>now)return {ok:false,status:'ALREADY_RUNNING'};
+  props.setProperty('MPF_UPDATE_LEASE_TOKEN',token);
+  props.setProperty('MPF_UPDATE_LEASE_UNTIL',String(now+15*60*1000));
+ } finally {lock.releaseLock();}
+ try {return mpfRunMonthlyUpdate_();}
+ catch(e){try{mpfLogUpdate_(mpfTarget_(new Date()),'失敗',e.message,'');}catch(_){}throw e;}
+ finally {
+  lock.waitLock(30000);
+  try{if(props.getProperty('MPF_UPDATE_LEASE_TOKEN')===token){props.setProperty('MPF_UPDATE_LEASE_TOKEN','');props.setProperty('MPF_UPDATE_LEASE_UNTIL','');}}
+  finally{lock.releaseLock();}
+ }
+}
+// Legacy installable time trigger entry point. Manual invocations retain the
+// existing write authorization; a trigger must belong to this project.
+function mpfRunAll(e) {
+ const uid=String(e?.triggerUid||'');
+ if(uid){
+  const known=ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='mpfRunAll'&&String(t.getUniqueId())===uid);
+  if(!known)throw Error('UNKNOWN_TRIGGER');
+ }else mpfRequireOwner_();
+ return mpfDailyUpdate_();
 }
 function mpfRefreshAll() {mpfRequireOwner_();return mpfDailyUpdate_();}
 function mpfInstallDailyUpdate() {
  mpfRequireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
-  const triggers=ScriptApp.getProjectTriggers(),ours=triggers.filter(t=>t.getHandlerFunction()==='mpfDailyUpdate_');
-  if(!ours.length)ScriptApp.newTrigger('mpfDailyUpdate_').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Hong_Kong').create();
-  for(const t of ours.slice(1))ScriptApp.deleteTrigger(t);
-  for(const t of triggers.filter(t=>t.getHandlerFunction()==='mpfDailyPriceUpdate_'))ScriptApp.deleteTrigger(t);
+  const existing=ScriptApp.getProjectTriggers().filter(t=>['mpfRunAll','mpfDailyUpdate_','mpfDailyPriceUpdate_'].includes(t.getHandlerFunction()));
+  if(existing.length)return {ok:true,status:existing.some(t=>['mpfRunAll','mpfDailyUpdate_'].includes(t.getHandlerFunction()))?'EXISTING':'PRICE_ONLY',count:existing.length,handlers:existing.map(t=>t.getHandlerFunction())};
+  ScriptApp.newTrigger('mpfRunAll').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Hong_Kong').create();
+  return {ok:true,status:'CREATED',count:1,handlers:['mpfRunAll']};
  }finally{lock.releaseLock();}
 }

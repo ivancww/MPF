@@ -56,8 +56,9 @@ function mpfRefreshOfficialPrices() { mpfRequireOwner_();return mpfUpdateOfficia
 function mpfInstallPriceUpdate() {
  mpfRequireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
-  const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='mpfDailyPriceUpdate_');
-  if(!triggers.length)ScriptApp.newTrigger('mpfDailyPriceUpdate_').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Hong_Kong').create();
-  for(const trigger of triggers.slice(1))ScriptApp.deleteTrigger(trigger);
+  const triggers=ScriptApp.getProjectTriggers().filter(t=>['mpfRunAll','mpfDailyUpdate_','mpfDailyPriceUpdate_'].includes(t.getHandlerFunction()));
+  if(triggers.length)return {ok:true,status:'EXISTING',count:triggers.length,handlers:triggers.map(t=>t.getHandlerFunction())};
+  ScriptApp.newTrigger('mpfDailyPriceUpdate_').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Hong_Kong').create();
+  return {ok:true,status:'CREATED',count:1,handlers:['mpfDailyPriceUpdate_']};
  } finally {lock.releaseLock();}
 }

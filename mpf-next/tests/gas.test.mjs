@@ -228,3 +228,42 @@ test('monthly price imports include lookbacks without treating missing history a
  assert.deepEqual(converted,['2026-11','2026-10','2026-08']);assert.equal(status.status,'PRICE_WINDOW_PENDING');
  assert.equal(status.inserted,1347);
 });
+test('existing mpfRunAll trigger invokes monthly update and rejects unknown trigger IDs',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ x.ctx.Utilities.getUuid=()=> 'run-1';x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfRunAll',getUniqueId:()=> '123'}]};
+ let calls=0;x.ctx.mpfRunMonthlyUpdate_=()=>{calls++;return {ok:true,status:'ALREADY_CURRENT'}};
+ assert.equal(x.ctx.mpfRunAll({triggerUid:'123'}).status,'ALREADY_CURRENT');assert.equal(calls,1);
+ assert.throws(()=>x.ctx.mpfRunAll({triggerUid:'wrong'}),/UNKNOWN_TRIGGER/);assert.equal(calls,1);
+ assert.throws(()=>x.ctx.mpfRunAll(),/Session is not defined|PRIVATE_AUTH_REQUIRED/);
+});
+test('installer preserves the existing mpfRunAll trigger without creating another',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ x.ctx.mpfRequireOwner_=()=>{};let created=0,deleted=0;
+ x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfRunAll'}],newTrigger:()=>{created++;throw Error('unexpected')},deleteTrigger:()=>deleted++};
+ const result=x.ctx.mpfInstallDailyUpdate();assert.equal(result.status,'EXISTING');assert.equal(result.count,1);assert.equal(created,0);assert.equal(deleted,0);
+});
+test('concurrent update is skipped and lease clears after failure',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);x.ctx.Utilities.getUuid=()=> 'lease';
+ x.props.setProperty('MPF_UPDATE_LEASE_UNTIL',String(Date.now()+60000));let calls=0;x.ctx.mpfRunMonthlyUpdate_=()=>{calls++;return {ok:true}};
+ assert.equal(x.ctx.mpfDailyUpdate_().status,'ALREADY_RUNNING');assert.equal(calls,0);
+ x.props.setProperty('MPF_UPDATE_LEASE_UNTIL','');x.ctx.mpfRunMonthlyUpdate_=()=>{throw Error('network')};x.ctx.mpfLogUpdate_=()=>{};
+ assert.throws(()=>x.ctx.mpfDailyUpdate_(),/network/);assert.equal(x.props.getProperty('MPF_UPDATE_LEASE_TOKEN'),'');assert.equal(x.props.getProperty('MPF_UPDATE_LEASE_UNTIL'),'');
+});
+
+test('price trigger installer does not duplicate an existing full-update trigger',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/PriceUpdates.gs',import.meta.url),'utf8'),x.ctx);x.ctx.mpfRequireOwner_=()=>{};
+ let created=0;x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfRunAll'}],newTrigger:()=>{created++;throw Error('unexpected')}};
+ assert.equal(x.ctx.mpfInstallPriceUpdate().status,'EXISTING');assert.equal(created,0);
+});
+test('installer reports an existing price-only trigger without changing it',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);x.ctx.mpfRequireOwner_=()=>{};
+ let created=0;x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfDailyPriceUpdate_'}],newTrigger:()=>{created++;throw Error('unexpected')}};
+ assert.equal(x.ctx.mpfInstallDailyUpdate().status,'PRICE_ONLY');assert.equal(created,0);
+});
+
+test('legacy and new trigger executions share one run lease',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ let next=0;x.ctx.Utilities.getUuid=()=>String(++next);x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfRunAll',getUniqueId:()=> '42'}]};
+ let imports=0;x.ctx.mpfRunMonthlyUpdate_=()=>{imports++;assert.equal(x.ctx.mpfDailyUpdate_().status,'ALREADY_RUNNING');return {ok:true,status:'UPDATED'}};
+ assert.equal(x.ctx.mpfRunAll({triggerUid:'42'}).status,'UPDATED');assert.equal(imports,1);assert.equal(x.props.getProperty('MPF_UPDATE_LEASE_UNTIL'),'');
+});
