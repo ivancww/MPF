@@ -22,11 +22,13 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  if(!mpfMpfaUrl_(a[12])||!mpfMpfaUrl_(b[12]))return null;
  const method=r=>String(r[11]||'').trim();
  const adjusted=[a,b].every(r=>mpfBusinessNumber_(r[7])!==null&&method(r).toLowerCase()==='total-return-adjusted');
- // For unadjusted NAV, require affirmative no-event evidence throughout the
- // period, including intervening months. Endpoint blanks do not mean zero.
+ // Recognized MPF Performance Presentation Standards B12/C6 subtract
+ // relevant fees deducted through member units (FA). Only use raw prices
+ // when official evidence affirms no unit deductions and zero other events
+ // throughout the window. Endpoint blanks do not establish zero.
  const noAdjustments=Array.from({length:months+1},(_,offset)=>byMonth(offset)).every(group=>{
   if(group.length!==1)return false;
-  const r=group[0];return r[8]===a[8]&&mpfMpfaUrl_(r[12])&&method(r).toLowerCase()==='raw-nav'&&String(r[9])==='0'&&String(r[10])==='0';
+  const r=group[0];return r[8]===a[8]&&mpfMpfaUrl_(r[12])&&method(r).toLowerCase()==='raw-nav-no-unit-deduction'&&String(r[9])==='0'&&String(r[10])==='0';
  });
  if(!adjusted&&!noAdjustments)return null;
  const x=mpfBusinessNumber_(a[adjusted?7:6]),y=mpfBusinessNumber_(b[adjusted?7:6]);

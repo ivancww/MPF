@@ -50,17 +50,28 @@ export function sortedFunds(funds, {provider='',scheme='',category='',risk='',pe
 }
 
 // Compare compatible source prices; unknown adjustments remain unavailable.
-export function shortReturn(latest, earlier, months) {
+export function shortReturn(latest, earlier, months, between=[]) {
   if (![1,3].includes(months)||!latest||!earlier) return null;
   if(!latest.methodologyId||latest.methodologyId!==earlier.methodologyId||!latest.fundKey||latest.fundKey!==earlier.fundKey||!latest.currency||latest.currency!==earlier.currency) return null;
   const adjusted=latest.methodologyId==='total-return-adjusted';
-  const unadjustedSafe=[latest,earlier].every(x=>x.distributionAdjustment===0&&x.unitAdjustment===0);
-  if(!adjusted&&!unadjustedSafe)return null;
   if(!Number.isFinite(latest.price)||!Number.isFinite(earlier.price)||latest.price<=0||earlier.price<=0)return null;
   if(!Object.hasOwn(latest,'fundClassId')||!Object.hasOwn(earlier,'fundClassId')||latest.fundClassId!==earlier.fundClassId)return null;
   if(!latest.sourceUrl||!earlier.sourceUrl)return null;
   for(const x of [latest,earlier]){if(!/^\d{4}-\d{2}-\d{2}$/.test(x.date||''))return null;const d=new Date(x.date+'T00:00:00Z');if(Number.isNaN(d.valueOf())||d.toISOString().slice(0,10)!==x.date)return null;}
   const [ly,lm]=latest.date.split('-').map(Number),[ey,em]=earlier.date.split('-').map(Number);
   if((ly-ey)*12+lm-em!==months)return null;
+  // Raw NAV is not an official performance measure where relevant fees are
+  // deducted through member units (MPF PPS B12/C6), including within the window.
+  if(!adjusted){
+    if(latest.methodologyId!=='raw-nav-no-unit-deduction'||!Array.isArray(between)||between.length!==months-1)return null;
+    const seen=new Set();
+    for(const row of [earlier,...between,latest]){
+      if(!row||row.methodologyId!==latest.methodologyId||row.fundClassId!==latest.fundClassId||row.fundKey!==latest.fundKey||row.currency!==latest.currency||!row.sourceUrl)return null;
+      if(row.distributionAdjustment!==0||row.unitAdjustment!==0||row.memberUnitDeductionAdjustment!==0)return null;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(row.date||''))return null;
+      const date=new Date(row.date+'T00:00:00Z');if(Number.isNaN(date.valueOf())||date.toISOString().slice(0,10)!==row.date)return null;
+      const [y,m]=row.date.split('-').map(Number),offset=(y-ey)*12+m-em;if(offset<0||offset>months||seen.has(offset))return null;seen.add(offset);
+    }
+  }
   return (latest.price/earlier.price-1)*100;
 }

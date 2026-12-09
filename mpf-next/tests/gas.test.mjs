@@ -161,11 +161,12 @@ test('short-term returns use comparable adjusted prices only, with unavailable f
  const changed=b.slice();changed[11]='raw';assert.equal(x.ctx.mpfBusinessShortReturn_([a,changed],identity,'2026-10-31',1),null);
 });
 
-test('compatible raw prices can be compared when no adjustments apply',()=>{
+test('compatible raw NAV requires evidence of no unit-deducted fees and no other adjustments',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
- const row=(month,date,price)=>['f1','A','s1','',month,date,price,'','HKD',0,0,'raw-nav','https://www.mpfa.org.hk/source'];
+ const row=(month,date,price)=>['f1','A','s1','',month,date,price,'','HKD',0,0,'raw-nav-no-unit-deduction','https://www.mpfa.org.hk/source'];
  const a=row('2026-10','2026-10-30',110),b=row('2026-09','2026-09-30',100),id={fundId:'f1',schemeId:'s1',fundClassId:'A'};
  assert.ok(Math.abs(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1)-10)<1e-9);
+ const noFeeProof=a.slice();noFeeProof[11]='raw-nav';assert.equal(x.ctx.mpfBusinessShortReturn_([noFeeProof,b],id,'2026-10-31',1),null);
  const july=row('2026-07','2026-07-31',90),aug=row('2026-08','2026-08-31',95);assert.equal(x.ctx.mpfBusinessShortReturn_([a,b,july],id,'2026-10-31',3),null);assert.ok(Number.isFinite(x.ctx.mpfBusinessShortReturn_([a,b,aug,july],id,'2026-10-31',3)));aug[10]='';assert.equal(x.ctx.mpfBusinessShortReturn_([a,b,aug,july],id,'2026-10-31',3),null);
  b[9]='';assert.equal(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1),null);
 });
