@@ -1,0 +1,18 @@
+# Existing AVA MPF GAS handoff
+
+Keep the existing independent project, DB and PR #1. Do not replace the legacy production entry, create a new workbook, expose the database, or enable deployment before owner approval.
+
+## Verified before staged deployment
+
+- The existing private AVA MPF Database has October 31 MPFA returns and 451 fund classes under 24 schemes. Its official price loader completed for July, September and October, 449 raw rows per month. The live V2 endpoint still returns diagnostics rather than the app response.
+- Use `供應商` as the existing data-table name, but these 11 groups are MPFA's **trustees**, not the scheme brands. The separate scheme filter keeps schemes run by the same trustee distinguishable. The workbook's previously blank trustee/link fields were backfilled: `供應商!A2:G12`, `強積金計劃!B2:B25`, and `官方網站!A2:I452`. A future rollback would clear those unchanged backfill ranges only. No historical prices or returns were altered.
+- The October price workbook uses 30 October as its actual quoted price date; the October fund information table uses 31 October as its return reference date. The workbook mixes NAV per unit (note 3a), bid (3b), and offer (3c). It cannot substantiate unrestricted total returns from two workbook prices alone. Display confirmed long returns; leave unsupported 1M/3M values blank rather than replacing them with a price change. In December's first half, November can still be pending.
+- The generated bundle can parse, map and deliver a 451-row official October dataset through an in-memory Apps Script adapter. The draft browser smoke exercise is not proof of authorization, physical device behavior, or a real GAS deployment.
+
+## Preview sequence when the existing GAS editor is available
+
+1. Confirm the exact editor project and the current V2 version/deployment ID using **Deploy → Manage deployments**. Retain a copy of current source and manifest; compare its existing entry points, authorization and trigger functions against `gas-bundle/Code.gs`. Do not paste a generated bundle next to duplicate `doGet` or helper names.
+2. Reuse current `MPF_SHEET_ID`, Drive advanced service v3, project/application identities, owner controls and other existing properties. Do not disable Admin protection. Do not expose a commercial public copy of MPFA data from the V2 URL; public-source projection and owner/internal viewing are distinct. Choose the same owner-accessible app transport before any production promotion.
+3. Stage a test-version/owner-only route in the **existing project**, preserving the current production deployment. Match the app RPC transport to that route and verify that it returns the same October data as the workbook without manually signing another app request. As a negative test, confirm private functions and writes stay inaccessible to unauthorized callers; do not copy old browser-side passwords.
+4. Run import against the existing database (latest official month only). If the official table has not reached the target month yet, keep reading October and report November pending. Verify staging's 451 funds/24 schemes/11 trustees and samples for missing and numeric values; compare URLs and FER against the source fields. Once end-to-end data reads pass, verify exactly one daily retry trigger and one successful refresh per available target month, without duplicate rows.
+5. Exercise the owner App path at desktop/iPad, phone and unfolded HONOR widths, including comparison, real month-end display, missing short returns, and offline shell. Keep PR #1 Draft and leave the live release intact until approval; after approval update the existing deployment to a new version and verify the stable URL. Roll back to the preceding deployment version if the live App fails.
