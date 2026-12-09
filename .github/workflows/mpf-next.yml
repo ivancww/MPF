@@ -47,3 +47,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.65.2
       - run: google-chrome --version
       - run: node scripts/browser-smoke.mjs
+      - name: Smoke test root release shell
+        run: node scripts/browser-smoke.mjs
+        env:
+          MPF_ROOT_RELEASE: "1"

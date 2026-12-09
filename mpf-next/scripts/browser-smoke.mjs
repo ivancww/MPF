@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
-const root=new URL('../',import.meta.url), source='https://mfp.mpfa.org.hk/tch/mpp_list.jsp';
+const root=new URL('../',import.meta.url), webRoot=process.env.MPF_ROOT_RELEASE==='1'?new URL('../../',import.meta.url):root, source='https://mfp.mpfa.org.hk/tch/mpp_list.jsp';
 const bundle=await readFile(new URL('gas-bundle/Code.gs',root),'utf8');
 const tabs=new Map();
 const ctx=vm.createContext({
@@ -27,6 +27,7 @@ function fixture() {
 }
 let origin='synthetic fixture', raw=fixture();
 try {
+  if(process.env.MPF_ROOT_RELEASE==='1')throw Error('Root release smoke uses local fixture');
   const r=await fetch(source,{signal:AbortSignal.timeout(18000)});
   if(r.ok){const text=await r.text();if(text.includes('最新資料截至')&&text.includes('sortlist_checkbox')){raw=text;origin='live public MPFA HTML'}}
 } catch(e){console.log('Live MPFA HTML unavailable on CI runner:',e.message)}
@@ -46,7 +47,7 @@ const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
   if(path==='rpc'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(response));return}
   if(!entry.has(path)){res.writeHead(404);res.end();return}
-  try{let bytes=await readFile(new URL(path,root));if(path==='index.html')bytes=bytes.toString().replace('</head>',rpc+'</head>');res.writeHead(200,{'Content-Type':types[path.split('.').at(-1)]});res.end(bytes)}
+  try{let bytes=await readFile(new URL(path,webRoot));if(path==='index.html')bytes=bytes.toString().replace('</head>',rpc+'</head>');res.writeHead(200,{'Content-Type':types[path.split('.').at(-1)]});res.end(bytes)}
   catch{res.writeHead(500);res.end()}
 });
 await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve)});
