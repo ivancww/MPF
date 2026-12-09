@@ -1,4 +1,4 @@
-import {readPrivateDataset} from './private-data.mjs';
+import {readOfficialDataset} from './official-data.mjs';
 import { startRelease, showReleaseHistory } from './release.mjs';
 import { PUBLIC_DATA_URL } from './config.mjs';
 import {previousMonth,weightedFer,simulate,periodStatus,validateDataset,sortedFunds} from './core.mjs';
@@ -39,13 +39,13 @@ async function loadPublishedData(){
  // private data to a later user of the same browser profile.
  try{localStorage.removeItem('ava-mpf-verified-snapshot-v1')}catch{}
  dataset=null;
- dataNotice='正在驗證私人資料';
+ dataNotice='正在載入基金資料';
  if(['funds','transfer','guide'].includes(currentPage))route(currentPage);
  try{
-  const loaded=await readPrivateDataset({rpc:window.google?.script?.run,endpoint:PUBLIC_DATA_URL,validate:validateDataset});
+  const loaded=await readOfficialDataset({rpc:window.google?.script?.run,endpoint:PUBLIC_DATA_URL,validate:validateDataset});
   if(generation!==privateLoadGeneration)return;
   if(loaded){dataset=loaded;dataNotice='官方資料快照'}else dataNotice='尚未接入基金資料';
- }catch{if(generation!==privateLoadGeneration)return;dataNotice='私人資料無法讀取，請確認帳戶及連線'}
+ }catch{if(generation!==privateLoadGeneration)return;dataNotice='基金資料暫時無法讀取'}
  if(['funds','transfer','guide'].includes(currentPage))route(currentPage);
 }
 if(new URLSearchParams(location.search).get('avaEntry')==='admin'){page.innerHTML='<div class="panel"><h1>管理功能尚未啟用</h1><p>需要完成伺服器授權及驗證。</p></div>'}else {route('home');loadPublishedData();startRelease();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadPublishedData()});setInterval(()=>{if(document.visibilityState==='visible')loadPublishedData()},15*60*1000)};

@@ -19,9 +19,12 @@ function mpfRequireOwner_() {
  const actual=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
  if(!expected||!actual||expected!==actual) throw Error('PRIVATE_AUTH_REQUIRED');
 }
-function doGet() {
- try { mpfRequireOwner_(); } catch(e) { return mpfJson_({ok:false,code:'PRIVATE_AUTH_REQUIRED'}); }
- try { return mpfJson_(mpfPrivateSnapshot()); } catch(e) { return mpfJson_({ok:false,code:'DATA_UNAVAILABLE'}); }
+function doGet(e) {
+ let body;try { body=mpfPublicFundDataset(); } catch(e) { body={ok:false,code:'DATA_UNAVAILABLE'}; }
+ const callback=String(e?.parameter?.callback||'');
+ if(!callback)return mpfJson_(body);
+ if(!/^[A-Za-z_$][\w$]{0,63}$/.test(callback))return mpfJson_({ok:false,code:'INVALID_CALLBACK'});
+ return ContentService.createTextOutput(callback+'('+JSON.stringify(body)+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 
@@ -197,7 +200,7 @@ function mpfBusinessDataset_() {
   // Unknown provider remains an explicit group; never infer provider from a similar name.
   const providerId=pid||'unresolved:'+schemeId;
   const officialRisk=String(risk?.[4]||'');
-  const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:(link?.[6]&&mpfMpfaUrl_(link[6])?link[6]:null),sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unavailable',link:(link?.[4]&&mpfHttps_(link[4]))||(link?.[6]&&mpfMpfaUrl_(link[6]))?'available':'unavailable'}};
+  const f={fundId,fundClassId,schemeId,scheme:String(s?.[2]||schemeId),providerId,provider:String(p?.[1]||'供應商待配對'),name:String(r[4]),category:String(r[6]||'未分類'),referenceDate,inceptionDate:mpfDate_(String(r[7]))?String(r[7]):null,currency:r[8]||null,fer:mpfBusinessNumber_(fee?.[4]),ferReferenceDate:null,officialRisk,simplifiedRisk:['保守','中性','進取'].includes(risk?.[6])?risk[6]:null,riskReferenceDate:mpfDate_(String(risk?.[7]))?String(risk[7]):null,isAia:!!p&&/友邦|\bAIA\b/i.test(String(p[1])+' '+String(p[2])),fundUrl:link?.[4]&&mpfHttps_(link[4])?link[4]:(link?.[6]&&mpfMpfaUrl_(link[6])?link[6]:null),sourceUrl:rr?.[17]&&mpfMpfaUrl_(rr[17])?rr[17]:null,shortTerm:{'1m':null,'3m':null},returns:{annualized:{},cumulative:{}},fieldStatus:{provider:pid&&p?'available':'unresolved',shortTerm:'unavailable',link:(link?.[4]&&mpfHttps_(link[4]))||(link?.[6]&&mpfMpfaUrl_(link[6]))?'available':'unavailable'}};
   for(const [period,c,a] of [['1',8,9],['5',10,11],['10',12,13],['inception',14,15]]){f.returns.cumulative[period]=mpfBusinessNumber_(rr?.[c]);f.returns.annualized[period]=mpfBusinessNumber_(rr?.[a]);}
   for(const period of [1,3])f.shortTerm[period+'m']=mpfBusinessShortReturn_(prices,{fundId,schemeId,fundClassId},referenceDate,period);
   f.fieldStatus.shortTerm=(f.shortTerm['1m']!==null||f.shortTerm['3m']!==null)?'available':'unavailable';
@@ -252,6 +255,25 @@ function mpfPrivateSnapshot() {
   const id=mpfProperties_().getProperty('MPF_BUSINESS_SNAPSHOT');
   return {ok:true,dataset:id?mpfReadBusinessSnapshot_(id):mpfBusinessDataset_()};
  } finally {lock.releaseLock();}
+}
+
+
+// ===== PublicRead.gs =====
+/* Public-source MPFA information only. Never return whole sheet rows, settings,
+ * user content, audit logs, credentials or administrative actions here. */
+function mpfPublicFundDataset() {
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try {
+  const data=mpfBusinessDataset_(), number=x=>Number.isFinite(x)?x:null;
+  const text=(x,max)=>typeof x==='string'?x.slice(0,max):'';
+  const funds=data.funds.filter(f=>/^MPFA-TABLE-ROW:\d+$/.test(f.fundId||'')&&/^SCH\d+$/.test(f.schemeId||'')&&f.sourceUrl==='https://mfp.mpfa.org.hk/tch/mpp_list.jsp').map(f=>{
+   const id=f.fundId.slice('MPFA-TABLE-ROW:'.length),scheme=text(f.scheme,300),name=text(f.name,300),category=text(f.category,300),periods=['1','5','10','inception'];
+   const annualized={},cumulative={};for(const p of periods){annualized[p]=number(f.returns?.annualized?.[p]);cumulative[p]=number(f.returns?.cumulative?.[p]);}
+   return {fundId:f.fundId,fundClassId:'',schemeId:f.schemeId,scheme,providerId:'scheme:'+f.schemeId,provider:'供應商未提供',name,category,referenceDate:data.referenceDate,inceptionDate:mpfDate_(f.inceptionDate)?f.inceptionDate:null,fer:number(f.fer),ferReferenceDate:mpfDate_(f.ferReferenceDate)?f.ferReferenceDate:null,officialRisk:/^[1-7]$/.test(String(f.officialRisk||''))?String(f.officialRisk):null,riskReferenceDate:mpfDate_(f.riskReferenceDate)?f.riskReferenceDate:null,simplifiedRisk:null,isAia:/^友邦/.test(scheme),sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',fundUrl:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+id,shortTerm:{'1m':number(f.shortTerm?.['1m']),'3m':number(f.shortTerm?.['3m'])},returns:{annualized,cumulative}};
+  });
+  if(!funds.length)throw Error('No public source data');
+  return {ok:true,dataset:{referenceDate:data.referenceDate,expectedFundCount:funds.length,expectedProviderCount:new Set(funds.map(f=>f.providerId)).size,funds}};
+ }finally{lock.releaseLock();}
 }
 
 

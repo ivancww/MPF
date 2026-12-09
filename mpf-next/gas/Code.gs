@@ -16,7 +16,10 @@ function mpfRequireOwner_() {
  const actual=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
  if(!expected||!actual||expected!==actual) throw Error('PRIVATE_AUTH_REQUIRED');
 }
-function doGet() {
- try { mpfRequireOwner_(); } catch(e) { return mpfJson_({ok:false,code:'PRIVATE_AUTH_REQUIRED'}); }
- try { return mpfJson_(mpfPrivateSnapshot()); } catch(e) { return mpfJson_({ok:false,code:'DATA_UNAVAILABLE'}); }
+function doGet(e) {
+ let body;try { body=mpfPublicFundDataset(); } catch(e) { body={ok:false,code:'DATA_UNAVAILABLE'}; }
+ const callback=String(e?.parameter?.callback||'');
+ if(!callback)return mpfJson_(body);
+ if(!/^[A-Za-z_$][\w$]{0,63}$/.test(callback))return mpfJson_({ok:false,code:'INVALID_CALLBACK'});
+ return ContentService.createTextOutput(callback+'('+JSON.stringify(body)+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
