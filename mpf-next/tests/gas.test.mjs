@@ -188,3 +188,18 @@ test('public JSONP rejects executable callback injection',()=>{
  assert.equal(JSON.parse(x.ctx.doGet({parameter:{callback:'x);alert(1)//'}}).text).code,'INVALID_CALLBACK');
  assert.match(x.ctx.doGet({parameter:{callback:'callback_1'}}).text,/^callback_1\(/);
 });
+
+test('public fund data retains an available risk classification without exposing other fields',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/PublicRead.gs',import.meta.url),'utf8'),x.ctx);
+ const row={fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',scheme:'計劃',name:'基金',category:'股票',sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',officialRisk:'4',simplifiedRisk:'中性',returns:{annualized:{},cumulative:{}},shortTerm:{}};
+ x.ctx.mpfBusinessDataset_=()=>({referenceDate:'2026-10-31',funds:[row]});const f=x.ctx.mpfPublicFundDataset().dataset.funds[0];assert.equal(f.officialRisk,'4');assert.equal(f.simplifiedRisk,'中性');
+ row.simplifiedRisk='private free text';assert.equal(x.ctx.mpfPublicFundDataset().dataset.funds[0].simplifiedRisk,null);
+});
+
+test('public reads use the previous snapshot after an interrupted update',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/PublicRead.gs',import.meta.url),'utf8'),x.ctx);
+ x.props.setProperty('MPF_UPDATE_IN_PROGRESS','1');x.props.setProperty('MPF_BUSINESS_SNAPSHOT','previous');
+ x.ctx.mpfBusinessDataset_=()=>{throw Error('partial data must not be read')};
+ x.ctx.mpfReadBusinessSnapshot_=id=>({referenceDate:'2026-10-31',funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',scheme:'計劃',name:'基金',category:'股票',sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',returns:{annualized:{},cumulative:{}},shortTerm:{}}]});
+ assert.equal(x.ctx.mpfPublicFundDataset().dataset.funds.length,1);
+});

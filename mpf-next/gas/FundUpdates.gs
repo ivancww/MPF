@@ -86,11 +86,16 @@ function mpfRunMonthlyUpdate_() {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
   if(props.getProperty('MPF_LAST_COMPLETE_MONTH')===target)return {ok:true,status:'ALREADY_CURRENT',target};
+  // If a multi-sheet update is interrupted, the public reader keeps serving
+  // the last snapshot until a later retry completes.
+  props.setProperty('MPF_UPDATE_IN_PROGRESS','1');
   const counts=mpfImportFundTable_(parsed),dataset=mpfBusinessDataset_();
   if(dataset.referenceDate!==parsed.referenceDate)throw Error('Fund dataset reference mismatch');
   const id='business:'+dataset.referenceDate+':'+mpfDigest_(JSON.stringify(dataset.funds));
   props.setProperty('MPF_BUSINESS_COUNT:'+id,String(dataset.funds.length));
   const snapshotId=mpfSaveBusinessSnapshot_(dataset);
+  props.setProperty('MPF_UPDATE_IN_PROGRESS','');
+  props.setProperty('MPF_ROLLBACK_ACTIVE','');
   if(price.ok){
    mpfLogUpdate_(target,'完成','基金資料及原始價格已更新',snapshotId);
    props.setProperty('MPF_LAST_COMPLETE_MONTH',target);

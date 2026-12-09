@@ -103,4 +103,4 @@ function mpfRefreshBusinessData() {
  mpfRequireOwner_();
  const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfBusinessDataset_();const id='business:'+d.referenceDate+':'+mpfDigest_(JSON.stringify(d.funds));mpfProperties_().setProperty('MPF_BUSINESS_COUNT:'+id,String(d.funds.length));return {ok:true,snapshotId:mpfSaveBusinessSnapshot_(d),issues:d.issues};}finally{lock.releaseLock();}
 }
-function mpfRollbackBusinessSnapshot(id) {mpfRequireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfReadBusinessSnapshot_(id);if(!mpfDate_(d.referenceDate))throw Error('Invalid snapshot date');mpfProperties_().setProperty('MPF_BUSINESS_SNAPSHOT',id);return {ok:true};}finally{lock.releaseLock();}}
+function mpfRollbackBusinessSnapshot(id) {mpfRequireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfReadBusinessSnapshot_(id);if(!mpfDate_(d.referenceDate))throw Error('Invalid snapshot date');mpfProperties_().setProperty('MPF_BUSINESS_SNAPSHOT',id);mpfProperties_().setProperty('MPF_ROLLBACK_ACTIVE','1');return {ok:true};}finally{lock.releaseLock();}}

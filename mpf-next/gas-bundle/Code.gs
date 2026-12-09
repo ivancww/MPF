@@ -242,7 +242,7 @@ function mpfRefreshBusinessData() {
  mpfRequireOwner_();
  const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfBusinessDataset_();const id='business:'+d.referenceDate+':'+mpfDigest_(JSON.stringify(d.funds));mpfProperties_().setProperty('MPF_BUSINESS_COUNT:'+id,String(d.funds.length));return {ok:true,snapshotId:mpfSaveBusinessSnapshot_(d),issues:d.issues};}finally{lock.releaseLock();}
 }
-function mpfRollbackBusinessSnapshot(id) {mpfRequireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfReadBusinessSnapshot_(id);if(!mpfDate_(d.referenceDate))throw Error('Invalid snapshot date');mpfProperties_().setProperty('MPF_BUSINESS_SNAPSHOT',id);return {ok:true};}finally{lock.releaseLock();}}
+function mpfRollbackBusinessSnapshot(id) {mpfRequireOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);try{const d=mpfReadBusinessSnapshot_(id);if(!mpfDate_(d.referenceDate))throw Error('Invalid snapshot date');mpfProperties_().setProperty('MPF_BUSINESS_SNAPSHOT',id);mpfProperties_().setProperty('MPF_ROLLBACK_ACTIVE','1');return {ok:true};}finally{lock.releaseLock();}}
 
 
 // ===== PrivateRead.gs =====
@@ -264,12 +264,14 @@ function mpfPrivateSnapshot() {
 function mpfPublicFundDataset() {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
-  const data=mpfBusinessDataset_(), number=x=>Number.isFinite(x)?x:null;
+  const props=mpfProperties_(), updating=props.getProperty('MPF_UPDATE_IN_PROGRESS')==='1'||props.getProperty('MPF_ROLLBACK_ACTIVE')==='1';
+  const data=updating?mpfReadBusinessSnapshot_(props.getProperty('MPF_BUSINESS_SNAPSHOT')):mpfBusinessDataset_();
+  const number=x=>Number.isFinite(x)?x:null;
   const text=(x,max)=>typeof x==='string'?x.slice(0,max):'';
   const funds=data.funds.filter(f=>/^MPFA-TABLE-ROW:\d+$/.test(f.fundId||'')&&/^SCH\d+$/.test(f.schemeId||'')&&f.sourceUrl==='https://mfp.mpfa.org.hk/tch/mpp_list.jsp').map(f=>{
    const id=f.fundId.slice('MPFA-TABLE-ROW:'.length),scheme=text(f.scheme,300),name=text(f.name,300),category=text(f.category,300),periods=['1','5','10','inception'];
    const annualized={},cumulative={};for(const p of periods){annualized[p]=number(f.returns?.annualized?.[p]);cumulative[p]=number(f.returns?.cumulative?.[p]);}
-   return {fundId:f.fundId,fundClassId:'',schemeId:f.schemeId,scheme,providerId:'scheme:'+f.schemeId,provider:'供應商未提供',name,category,referenceDate:data.referenceDate,inceptionDate:mpfDate_(f.inceptionDate)?f.inceptionDate:null,fer:number(f.fer),ferReferenceDate:mpfDate_(f.ferReferenceDate)?f.ferReferenceDate:null,officialRisk:/^[1-7]$/.test(String(f.officialRisk||''))?String(f.officialRisk):null,riskReferenceDate:mpfDate_(f.riskReferenceDate)?f.riskReferenceDate:null,simplifiedRisk:null,isAia:/^友邦/.test(scheme),sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',fundUrl:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+id,shortTerm:{'1m':number(f.shortTerm?.['1m']),'3m':number(f.shortTerm?.['3m'])},returns:{annualized,cumulative}};
+   return {fundId:f.fundId,fundClassId:'',schemeId:f.schemeId,scheme,providerId:'scheme:'+f.schemeId,provider:'供應商未提供',name,category,referenceDate:data.referenceDate,inceptionDate:mpfDate_(f.inceptionDate)?f.inceptionDate:null,fer:number(f.fer),ferReferenceDate:mpfDate_(f.ferReferenceDate)?f.ferReferenceDate:null,officialRisk:/^[1-7]$/.test(String(f.officialRisk||''))?String(f.officialRisk):null,riskReferenceDate:mpfDate_(f.riskReferenceDate)?f.riskReferenceDate:null,simplifiedRisk:['保守','中性','進取'].includes(f.simplifiedRisk)?f.simplifiedRisk:null,isAia:/^友邦/.test(scheme),sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',fundUrl:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+id,shortTerm:{'1m':number(f.shortTerm?.['1m']),'3m':number(f.shortTerm?.['3m'])},returns:{annualized,cumulative}};
   });
   if(!funds.length)throw Error('No public source data');
   return {ok:true,dataset:{referenceDate:data.referenceDate,expectedFundCount:funds.length,expectedProviderCount:new Set(funds.map(f=>f.providerId)).size,funds}};
@@ -417,11 +419,16 @@ function mpfRunMonthlyUpdate_() {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
   if(props.getProperty('MPF_LAST_COMPLETE_MONTH')===target)return {ok:true,status:'ALREADY_CURRENT',target};
+  // If a multi-sheet update is interrupted, the public reader keeps serving
+  // the last snapshot until a later retry completes.
+  props.setProperty('MPF_UPDATE_IN_PROGRESS','1');
   const counts=mpfImportFundTable_(parsed),dataset=mpfBusinessDataset_();
   if(dataset.referenceDate!==parsed.referenceDate)throw Error('Fund dataset reference mismatch');
   const id='business:'+dataset.referenceDate+':'+mpfDigest_(JSON.stringify(dataset.funds));
   props.setProperty('MPF_BUSINESS_COUNT:'+id,String(dataset.funds.length));
   const snapshotId=mpfSaveBusinessSnapshot_(dataset);
+  props.setProperty('MPF_UPDATE_IN_PROGRESS','');
+  props.setProperty('MPF_ROLLBACK_ACTIVE','');
   if(price.ok){
    mpfLogUpdate_(target,'完成','基金資料及原始價格已更新',snapshotId);
    props.setProperty('MPF_LAST_COMPLETE_MONTH',target);
