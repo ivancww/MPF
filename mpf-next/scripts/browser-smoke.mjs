@@ -51,7 +51,7 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve)});
 let browser;
 try{
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,channel:'chrome'});
   for (const [name,viewport] of [['iPad',{width:1024,height:768}],['phone',{width:390,height:844}],['HONOR unfolded',{width:768,height:900}]]){
     const context=await browser.newContext({viewport}), page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
