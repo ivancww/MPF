@@ -70,9 +70,20 @@ try{
     await page.locator('.fund input[type=checkbox]').nth(1).check();
     await page.locator('#compare').click();
     assert.equal(await page.locator('#comparison thead tr th, #comparison table tr:first-child th').count(),3);
+    const comparisonRefresh=page.waitForResponse(r=>r.url().endsWith('/rpc'));
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await comparisonRefresh;await page.waitForTimeout(100);
+    assert.equal(await page.locator('#comparison thead tr th, #comparison table tr:first-child th').count(),3);
     await page.locator('#period').selectOption('1m');
     assert.equal(await page.locator('#type').isDisabled(),true);
     assert.match(await page.locator('.fund .metrics b').first().innerText(),/—/);
+    await page.locator('#home').click();
+    await page.getByRole('button',{name:'轉入 AIA 的潛在效果 →'}).click();
+    await page.locator('#assets').fill('234567');
+    const refresh=page.waitForResponse(r=>r.url().endsWith('/rpc'));
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await refresh;await page.waitForTimeout(100);
+    assert.equal(await page.locator('#assets').inputValue(),'234567');
     await page.locator('#home').click();
     await page.evaluate(()=>navigator.serviceWorker.ready);
     await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),{},{timeout:12000});
@@ -118,4 +129,12 @@ try{
     console.log(name+': User Edit/Preview, literal text, Save Local/reload, Cancel and denied Admin PASS');
     await context.close();
   }
+  // A newer release must keep the mandatory-update dialog open on Escape.
+  const updateContext=await browser.newContext(), updatePage=await updateContext.newPage();
+  await updatePage.route('**/release.json',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'1.0.1',notes:['測試更新']})}));
+  await updatePage.goto('http://127.0.0.1:'+server.address().port);
+  await updatePage.getByText('必須更新至 v1.0.1',{exact:true}).waitFor();
+  await updatePage.keyboard.press('Escape');
+  assert.equal(await updatePage.locator('#release-dialog').evaluate(d=>d.open),true);
+  await updateContext.close();console.log('Mandatory-update dialog rejects dismissal PASS');
 } finally {if(browser)await browser.close();server.close()}

@@ -42,18 +42,19 @@ page.querySelector('#calculate').onclick=()=>{try{const read=side=>[...page.quer
 let privateLoadGeneration=0;
 async function loadPublishedData(){
  const generation=++privateLoadGeneration;
- // Remove caches created by earlier development versions, which could expose
- // private data to a later user of the same browser profile.
+ // Clear the old development cache; public source data stays in memory only.
  try{localStorage.removeItem('ava-mpf-verified-snapshot-v1')}catch{}
- dataset=null;
- dataNotice='正在載入基金資料';
- if(['funds','transfer','guide'].includes(currentPage))route(currentPage);
+ const hadData=!!dataset;
+ if(!hadData){dataNotice='正在載入基金資料';if(currentPage==='funds')funds()}
  try{
   const loaded=await readOfficialDataset({rpc:window.google?.script?.run,endpoint:PUBLIC_DATA_URL,validate:validateDataset});
   if(generation!==privateLoadGeneration)return;
-  if(loaded){dataset=loaded;dataNotice='官方資料快照'}else dataNotice='尚未接入基金資料';
- }catch{if(generation!==privateLoadGeneration)return;dataNotice='基金資料暫時無法讀取'}
- if(['funds','transfer','guide'].includes(currentPage))route(currentPage);
+  if(loaded){dataset=loaded;dataNotice='官方資料快照'}else if(!dataset)dataNotice='尚未接入基金資料';
+ }catch{if(generation!==privateLoadGeneration)return;dataNotice=dataset?'顯示上次載入的資料；更新暫時失敗':'基金資料暫時無法讀取'}
+ // Do not rebuild the portfolio or guided journey while the user is entering
+ // data. Their current view retains its inputs until they navigate away.
+ if(currentPage==='funds'){const wasComparing=!!page.querySelector('#comparison table');funds();if(wasComparing)compare()}
 }
+
 userEdit.start();
 if(entry==='admin'){page.innerHTML='<div class="panel"><h1>管理功能尚未啟用</h1><p>此版本未連接 AVA Studio，不能從網址直接取得管理權限。</p></div>'}else {route('home');loadPublishedData();startRelease();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadPublishedData()});setInterval(()=>{if(document.visibilityState==='visible')loadPublishedData()},15*60*1000)};
