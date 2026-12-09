@@ -12,7 +12,8 @@ function mpfAppendOfficialPrices_(parsed) {
  for(const p of parsed.records){
   const name='暫定原文:'+(p.schemeZh||p.schemeEn)+' | '+(p.fundZh||p.fundEn);
   const key=JSON.stringify([name,parsed.month,p.sourceUrl]);if(seen.has(key))continue;seen.add(key);
-  rows.push([name,'','','',parsed.month,'',p.price,'',p.currency||'','','','表頭日期 '+p.headingDate+'；備註 '+p.notes,p.sourceUrl,'原始價格；身份及實際價格日待核實',''].map(mpfPriceCell_));
+  const basis=p.priceBasis==='nav-per-unit'?'NAV':p.priceBasis==='bid-offer'?'買入／賣出':'基礎未提供';
+  rows.push([name,'','','',parsed.month,p.actualPriceDate||'',p.price,'',p.currency||'','','','原始'+basis+'；表頭日期 '+p.headingDate+'；備註 '+p.notes,p.sourceUrl,'原始價格；可比較性及調整待官方依據',''].map(mpfPriceCell_));
  }
  if(!rows.length)return 0;
  const start=tab.getLastRow()+1,needed=start+rows.length-1;
@@ -22,16 +23,30 @@ function mpfAppendOfficialPrices_(parsed) {
  if(check.length!==rows.length||check.some((r,i)=>String(r[0])!==String(rows[i][0])||Number(r[6])!==rows[i][6]))throw Error('Price readback failed');
  return rows.length;
 }
+function mpfPriceWindowMonths_(target) {
+ if(!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(target))throw Error('Invalid price window');
+ const [year,month]=target.split('-').map(Number);
+ return [0,1,2,3].map(offset=>new Date(Date.UTC(year,month-1-offset,1)).toISOString().slice(0,7));
+}
 function mpfUpdateOfficialPrices_() {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
   const target=mpfTarget_(new Date());
   const candidates=mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
-  const candidate=candidates.find(x=>x.month===target);
-  if(!candidate)return {ok:false,status:'PENDING',target};
-  const parsed=mpfParsePriceWorkbook_(mpfConvertOfficialPriceFile_(candidate.url),target,candidate.url);
-  const inserted=mpfAppendOfficialPrices_(parsed);
-  return {ok:true,status:'PRICES_IMPORTED',target,inserted,issues:parsed.issues};
+  const byMonth=new Map(candidates.map(c=>[c.month,c]));
+  if(!byMonth.has(target))return {ok:false,status:'PENDING',target};
+  const months=[],issues=[];let inserted=0;
+  for (const month of mpfPriceWindowMonths_(target)) {
+   const candidate=byMonth.get(month);
+   if(!candidate){months.push({month,status:'PENDING'});continue}
+   try{
+    const parsed=mpfParsePriceWorkbook_(mpfConvertOfficialPriceFile_(candidate.url,candidates),month,candidate.url);
+    const n=mpfAppendOfficialPrices_(parsed);inserted+=n;months.push({month,status:'IMPORTED',inserted:n});
+    issues.push(...parsed.issues.map(issue=>({...issue,month})));
+   }catch(e){months.push({month,status:'RETRY'});issues.push({month,code:'PRICE_SOURCE_RETRY',error:String(e.message||e).slice(0,200)})}
+  }
+  const ok=months.every(m=>m.status==='IMPORTED');
+  return {ok,status:ok?'PRICES_IMPORTED':'PRICE_WINDOW_PENDING',target,inserted,months,issues};
  } finally {lock.releaseLock();}
 }
 // Installable trigger calls this private handler; failed checks are retried on

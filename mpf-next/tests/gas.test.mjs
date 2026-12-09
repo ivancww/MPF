@@ -163,9 +163,10 @@ test('short-term returns use comparable adjusted prices only, with unavailable f
 
 test('compatible raw prices can be compared when no adjustments apply',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
- const row=(month,date,price)=>['f1','A','s1','',month,date,price,'','HKD',0,0,'raw','https://www.mpfa.org.hk/source'];
+ const row=(month,date,price)=>['f1','A','s1','',month,date,price,'','HKD',0,0,'raw-nav','https://www.mpfa.org.hk/source'];
  const a=row('2026-10','2026-10-30',110),b=row('2026-09','2026-09-30',100),id={fundId:'f1',schemeId:'s1',fundClassId:'A'};
  assert.ok(Math.abs(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1)-10)<1e-9);
+ const july=row('2026-07','2026-07-31',90),aug=row('2026-08','2026-08-31',95);assert.equal(x.ctx.mpfBusinessShortReturn_([a,b,july],id,'2026-10-31',3),null);assert.ok(Number.isFinite(x.ctx.mpfBusinessShortReturn_([a,b,aug,july],id,'2026-10-31',3)));aug[10]='';assert.equal(x.ctx.mpfBusinessShortReturn_([a,b,aug,july],id,'2026-10-31',3),null);
  b[9]='';assert.equal(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1),null);
 });
 
@@ -173,7 +174,7 @@ test('source price names map only to one matching scheme and fund',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
  const schemes=new Map([['s1',['s1','','計劃']]]),fund=['f1','A','s1','','基金'];
  const row=['暫定原文:計劃 | 基金','','','','2026-10'];
- const mapped=x.ctx.mpfMapPriceRows_([row],[fund],schemes);assert.equal(mapped[0][0],'f1');assert.equal(mapped[0][1],'A');assert.equal(row[0],'暫定原文:計劃 | 基金');
+ const mapped=x.ctx.mpfMapPriceRows_([row],[fund],schemes);assert.equal(mapped[0][0],'f1');assert.equal(mapped[0][1],'A');assert.equal(mapped[0][15],'UNCONFIRMED_PRICE_IDENTITY');assert.equal(row[0],'暫定原文:計劃 | 基金');
  const ambiguous=x.ctx.mpfMapPriceRows_([row],[fund,['f2','B','s1','','基金']],schemes);assert.equal(ambiguous[0][0],row[0]);
 });
 
@@ -202,4 +203,27 @@ test('public reads use the previous snapshot after an interrupted update',()=>{
  x.ctx.mpfBusinessDataset_=()=>{throw Error('partial data must not be read')};
  x.ctx.mpfReadBusinessSnapshot_=id=>({referenceDate:'2026-10-31',funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',scheme:'計劃',name:'基金',category:'股票',sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',returns:{annualized:{},cumulative:{}},shortTerm:{}}]});
  assert.equal(x.ctx.mpfPublicFundDataset().dataset.funds.length,1);
+});
+
+test('published raw prices distinguish NAV and bid/offer, and daily from weekly dates',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);
+ const cells=Array.from({length:15},()=>['','','','','']);cells[0][0]='Monthly Unit Prices of MPF Constituent Funds (October 2026)';cells[4][3]='as at 30.10.2026';cells[6][3]=' (HK$)';
+ cells[7]=['Trustee','Scheme','Fund A',1.25,'3a'];cells[8]=['','計劃','基金 A','',''];
+ cells[9]=['','','Fund B',1.50,'2, 3a'];cells[10]=['','','基金 B','',''];
+ cells[11]=['','','Fund C',1.80,'3b, 3c'];cells[12]=['','','基金 C','',''];
+ const out=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://www.mpfa.org.hk/price.xls');
+ assert.equal(out.records[0].currency,'HKD');assert.equal(out.records[0].actualPriceDate,'2026-10-30');assert.equal(out.records[0].priceBasis,'nav-per-unit');
+ assert.equal(out.records[1].actualPriceDate,null);assert.equal(out.records[2].priceBasis,'bid-offer');assert.equal(out.records[0].distributionAdjustment,undefined);
+});
+test('monthly price imports include lookbacks without treating missing history as zero',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/OfficialSources.gs',import.meta.url),'utf8'),x.ctx);vm.runInContext(fs.readFileSync(new URL('../gas/PriceUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ assert.deepEqual(Array.from(x.ctx.mpfPriceWindowMonths_('2026-02')),['2026-02','2026-01','2025-12','2025-11']);
+ x.ctx.mpfTarget_=()=> '2026-11';
+ x.ctx.mpfFetchOfficialText_=()=>'';
+ x.ctx.mpfDiscoverPriceFiles_=()=>['2026-11','2026-10','2026-08'].map(month=>({month,url:month}));
+ let converted=[];x.ctx.mpfConvertOfficialPriceFile_=(url)=>{converted.push(url);return []};
+ x.ctx.mpfParsePriceWorkbook_=(_,month)=>({month,issues:[]});x.ctx.mpfAppendOfficialPrices_=()=>449;
+ const status=x.ctx.mpfUpdateOfficialPrices_();
+ assert.deepEqual(converted,['2026-11','2026-10','2026-08']);assert.equal(status.status,'PRICE_WINDOW_PENDING');
+ assert.equal(status.inserted,1347);
 });

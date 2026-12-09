@@ -32,8 +32,8 @@ function mpfInspectOfficialSources() {
 // Convert a file that was actually linked by the official index. This helper
 // returns source cells for validation only; it never publishes a snapshot.
 // Requires Advanced Drive service v3. The temporary converted file is removed.
-function mpfConvertOfficialPriceFile_(url) {
-  const candidates=mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
+function mpfConvertOfficialPriceFile_(url, knownCandidates) {
+  const candidates=knownCandidates||mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
   if (!candidates.some(item=>item.url===url)) throw Error('Price URL not in official index');
   const response=UrlFetchApp.fetch(url,{muteHttpExceptions:true,followRedirects:false});
   if(response.getResponseCode()!==200) throw Error('Price download HTTP '+response.getResponseCode());
@@ -58,8 +58,9 @@ function mpfConvertOfficialPriceFile_(url) {
   }
 }
 
-// Source cells are staged for later reconciliation, not published. The heading
-// date is not an asserted actual dealing date or a total-return adjustment.
+// The current standard heading quotes HK-dollar prices at its stated date.
+// Note 2 (weekly dealing) is an explicit exception: row-specific date is unknown.
+// Neither heading nor NAV basis establishes a dividend or unit-split adjustment.
 function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
   if (!Array.isArray(cells) || cells.length<8 || !/^\d{4}-\d{2}$/.test(month || '')) throw Error('Invalid price workbook');
   if (!String(cells[0][0]||'').startsWith('Monthly Unit Prices of MPF Constituent Funds')) throw Error('Invalid price workbook title');
@@ -68,6 +69,7 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
   const date=match[3]+'-'+match[2]+'-'+match[1];
   if (!mpfDate_(date) || date.slice(0,7)!==month) throw Error('Price heading month mismatch');
   const text=x=>String(x==null?'':x).trim().replace(/\s+/g,' ');
+  const currency=/^(?:\(\s*)?(?:HK\$|HKD)(?:\s*\))?$/i.test(text((cells[6]||[])[3]))?'HKD':null;
   let trusteeEn='',trusteeZh='',schemeEn='',schemeZh=''; const records=[],seen=new Set(),issues=[];
   for(let i=7;i<cells.length;i++) {
     const row=cells[i]||[], next=cells[i+1]||[];
@@ -81,7 +83,10 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
     if(!schemeZh||!fundZh)issues.push({row:i+1,code:'MISSING_TRANSLATION'});
     const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
     if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
-    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl});
+    const notes=text(row[4]), tags=notes.toLowerCase().split(/[,;、\s]+/).filter(Boolean);
+    const priceBasis=tags.includes('3b')||tags.includes('3c')?'bid-offer':tags.includes('3a')?'nav-per-unit':null;
+    const actualPriceDate=currency&&priceBasis&&!tags.includes('2')?date:null;
+    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency,headingDate:date,actualPriceDate,priceBasis,notes,sourceUrl});
   }
   if(!records.length) throw Error('No numeric price records');
   return {month,headingDate:date,records,issues};

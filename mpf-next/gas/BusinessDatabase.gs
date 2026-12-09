@@ -13,7 +13,7 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  const parts=referenceDate.slice(0,7).split('-').map(Number), target=parts[0]*12+parts[1];
  const byMonth=offset=>rows.filter(r=>{
   const m=String(r[4]||'').match(/^(\d{4})-(\d{2})$/);
-  return m && Number(m[1])*12+Number(m[2])===target-offset && String(r[0]||'')===identity.fundId && String(r[2]||'')===identity.schemeId && String(r[1]||'')===identity.fundClassId;
+  return m && r[15]!=='UNCONFIRMED_PRICE_IDENTITY' && Number(m[1])*12+Number(m[2])===target-offset && String(r[0]||'')===identity.fundId && String(r[2]||'')===identity.schemeId && String(r[1]||'')===identity.fundClassId;
  });
  const latest=byMonth(0),earlier=byMonth(months);if(latest.length!==1||earlier.length!==1)return null;
  const a=latest[0],b=earlier[0];
@@ -21,8 +21,13 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  if(!mpfDate_(String(a[5]))||!mpfDate_(String(b[5]))||String(a[5]).slice(0,7)!==String(a[4])||String(b[5]).slice(0,7)!==String(b[4]))return null;
  if(!mpfMpfaUrl_(a[12])||!mpfMpfaUrl_(b[12]))return null;
  const method=r=>String(r[11]||'').trim();
- const adjusted=mpfBusinessNumber_(a[7])!==null&&mpfBusinessNumber_(b[7])!==null&&method(a)&&method(a).toLowerCase()===method(b).toLowerCase();
- const noAdjustments=[a,b].every(r=>String(r[9])==='0'&&String(r[10])==='0');
+ const adjusted=[a,b].every(r=>mpfBusinessNumber_(r[7])!==null&&method(r).toLowerCase()==='total-return-adjusted');
+ // For unadjusted NAV, require affirmative no-event evidence throughout the
+ // period, including intervening months. Endpoint blanks do not mean zero.
+ const noAdjustments=Array.from({length:months+1},(_,offset)=>byMonth(offset)).every(group=>{
+  if(group.length!==1)return false;
+  const r=group[0];return r[8]===a[8]&&mpfMpfaUrl_(r[12])&&method(r).toLowerCase()==='raw-nav'&&String(r[9])==='0'&&String(r[10])==='0';
+ });
  if(!adjusted&&!noAdjustments)return null;
  const x=mpfBusinessNumber_(a[adjusted?7:6]),y=mpfBusinessNumber_(b[adjusted?7:6]);
  return x!==null&&y!==null&&x>0&&y>0?(x/y-1)*100:null;
@@ -40,7 +45,7 @@ function mpfMapPriceRows_(prices, fundRows, schemes) {
   const source=String(row[0]||'');if(!source.startsWith('暫定原文:'))return row;
   const split=source.slice('暫定原文:'.length).split(' | ');if(split.length!==2)return row;
   const matches=index.get(key(split[0],split[1]))||[];if(matches.length!==1)return row;
-  const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');return mapped;
+  const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');mapped[15]='UNCONFIRMED_PRICE_IDENTITY';return mapped;
  });
 }
 function mpfBusinessDataset_() {
@@ -57,7 +62,7 @@ function mpfBusinessDataset_() {
  for(const r of fundRows){
   const fundId=String(r[0]||''),schemeId=String(r[2]||''),fundClassId=String(r[1]||'');const key=JSON.stringify([fundId,schemeId,fundClassId]);
   if(!fundId||!schemeId||!r[4]||seen.has(key)){issues.push({fundId,code:'INVALID_OR_DUPLICATE_IDENTITY'});continue;}seen.add(key);
-  const s=schemes.get(schemeId),rr=ret.get(key),pid=String(rr?.[2]||r[3]||s?.[1]||''),p=providers.get(pid),fee=fees.get(key),risk=risks.get(key),link=links.get(key);
+  const s=schemes.get(schemeId),pid=String(r[3]||s?.[1]||''),p=providers.get(pid),rr=ret.get(key),fee=fees.get(key),risk=risks.get(key),link=links.get(key);
   // Unknown provider remains an explicit group; never infer provider from a similar name.
   const providerId=pid||'unresolved:'+schemeId;
   const officialRisk=String(risk?.[4]||'');

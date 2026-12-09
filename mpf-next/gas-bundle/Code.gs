@@ -63,8 +63,8 @@ function mpfInspectOfficialSources() {
 // Convert a file that was actually linked by the official index. This helper
 // returns source cells for validation only; it never publishes a snapshot.
 // Requires Advanced Drive service v3. The temporary converted file is removed.
-function mpfConvertOfficialPriceFile_(url) {
-  const candidates=mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
+function mpfConvertOfficialPriceFile_(url, knownCandidates) {
+  const candidates=knownCandidates||mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
   if (!candidates.some(item=>item.url===url)) throw Error('Price URL not in official index');
   const response=UrlFetchApp.fetch(url,{muteHttpExceptions:true,followRedirects:false});
   if(response.getResponseCode()!==200) throw Error('Price download HTTP '+response.getResponseCode());
@@ -89,8 +89,9 @@ function mpfConvertOfficialPriceFile_(url) {
   }
 }
 
-// Source cells are staged for later reconciliation, not published. The heading
-// date is not an asserted actual dealing date or a total-return adjustment.
+// The current standard heading quotes HK-dollar prices at its stated date.
+// Note 2 (weekly dealing) is an explicit exception: row-specific date is unknown.
+// Neither heading nor NAV basis establishes a dividend or unit-split adjustment.
 function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
   if (!Array.isArray(cells) || cells.length<8 || !/^\d{4}-\d{2}$/.test(month || '')) throw Error('Invalid price workbook');
   if (!String(cells[0][0]||'').startsWith('Monthly Unit Prices of MPF Constituent Funds')) throw Error('Invalid price workbook title');
@@ -99,6 +100,7 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
   const date=match[3]+'-'+match[2]+'-'+match[1];
   if (!mpfDate_(date) || date.slice(0,7)!==month) throw Error('Price heading month mismatch');
   const text=x=>String(x==null?'':x).trim().replace(/\s+/g,' ');
+  const currency=/^(?:\(\s*)?(?:HK\$|HKD)(?:\s*\))?$/i.test(text((cells[6]||[])[3]))?'HKD':null;
   let trusteeEn='',trusteeZh='',schemeEn='',schemeZh=''; const records=[],seen=new Set(),issues=[];
   for(let i=7;i<cells.length;i++) {
     const row=cells[i]||[], next=cells[i+1]||[];
@@ -112,7 +114,10 @@ function mpfParsePriceWorkbook_(cells, month, sourceUrl) {
     if(!schemeZh||!fundZh)issues.push({row:i+1,code:'MISSING_TRANSLATION'});
     const key=JSON.stringify([trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh]);
     if(seen.has(key)) throw Error('Duplicate price identity');seen.add(key);
-    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency:null,headingDate:date,actualPriceDate:null,notes:text(row[4]),sourceUrl});
+    const notes=text(row[4]), tags=notes.toLowerCase().split(/[,;、\s]+/).filter(Boolean);
+    const priceBasis=tags.includes('3b')||tags.includes('3c')?'bid-offer':tags.includes('3a')?'nav-per-unit':null;
+    const actualPriceDate=currency&&priceBasis&&!tags.includes('2')?date:null;
+    records.push({trusteeEn,trusteeZh,schemeEn,schemeZh,fundEn,fundZh,price:row[3],currency,headingDate:date,actualPriceDate,priceBasis,notes,sourceUrl});
   }
   if(!records.length) throw Error('No numeric price records');
   return {month,headingDate:date,records,issues};
@@ -152,7 +157,7 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  const parts=referenceDate.slice(0,7).split('-').map(Number), target=parts[0]*12+parts[1];
  const byMonth=offset=>rows.filter(r=>{
   const m=String(r[4]||'').match(/^(\d{4})-(\d{2})$/);
-  return m && Number(m[1])*12+Number(m[2])===target-offset && String(r[0]||'')===identity.fundId && String(r[2]||'')===identity.schemeId && String(r[1]||'')===identity.fundClassId;
+  return m && r[15]!=='UNCONFIRMED_PRICE_IDENTITY' && Number(m[1])*12+Number(m[2])===target-offset && String(r[0]||'')===identity.fundId && String(r[2]||'')===identity.schemeId && String(r[1]||'')===identity.fundClassId;
  });
  const latest=byMonth(0),earlier=byMonth(months);if(latest.length!==1||earlier.length!==1)return null;
  const a=latest[0],b=earlier[0];
@@ -160,8 +165,13 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  if(!mpfDate_(String(a[5]))||!mpfDate_(String(b[5]))||String(a[5]).slice(0,7)!==String(a[4])||String(b[5]).slice(0,7)!==String(b[4]))return null;
  if(!mpfMpfaUrl_(a[12])||!mpfMpfaUrl_(b[12]))return null;
  const method=r=>String(r[11]||'').trim();
- const adjusted=mpfBusinessNumber_(a[7])!==null&&mpfBusinessNumber_(b[7])!==null&&method(a)&&method(a).toLowerCase()===method(b).toLowerCase();
- const noAdjustments=[a,b].every(r=>String(r[9])==='0'&&String(r[10])==='0');
+ const adjusted=[a,b].every(r=>mpfBusinessNumber_(r[7])!==null&&method(r).toLowerCase()==='total-return-adjusted');
+ // For unadjusted NAV, require affirmative no-event evidence throughout the
+ // period, including intervening months. Endpoint blanks do not mean zero.
+ const noAdjustments=Array.from({length:months+1},(_,offset)=>byMonth(offset)).every(group=>{
+  if(group.length!==1)return false;
+  const r=group[0];return r[8]===a[8]&&mpfMpfaUrl_(r[12])&&method(r).toLowerCase()==='raw-nav'&&String(r[9])==='0'&&String(r[10])==='0';
+ });
  if(!adjusted&&!noAdjustments)return null;
  const x=mpfBusinessNumber_(a[adjusted?7:6]),y=mpfBusinessNumber_(b[adjusted?7:6]);
  return x!==null&&y!==null&&x>0&&y>0?(x/y-1)*100:null;
@@ -179,7 +189,7 @@ function mpfMapPriceRows_(prices, fundRows, schemes) {
   const source=String(row[0]||'');if(!source.startsWith('暫定原文:'))return row;
   const split=source.slice('暫定原文:'.length).split(' | ');if(split.length!==2)return row;
   const matches=index.get(key(split[0],split[1]))||[];if(matches.length!==1)return row;
-  const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');return mapped;
+  const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');mapped[15]='UNCONFIRMED_PRICE_IDENTITY';return mapped;
  });
 }
 function mpfBusinessDataset_() {
@@ -196,7 +206,7 @@ function mpfBusinessDataset_() {
  for(const r of fundRows){
   const fundId=String(r[0]||''),schemeId=String(r[2]||''),fundClassId=String(r[1]||'');const key=JSON.stringify([fundId,schemeId,fundClassId]);
   if(!fundId||!schemeId||!r[4]||seen.has(key)){issues.push({fundId,code:'INVALID_OR_DUPLICATE_IDENTITY'});continue;}seen.add(key);
-  const s=schemes.get(schemeId),rr=ret.get(key),pid=String(rr?.[2]||r[3]||s?.[1]||''),p=providers.get(pid),fee=fees.get(key),risk=risks.get(key),link=links.get(key);
+  const s=schemes.get(schemeId),pid=String(r[3]||s?.[1]||''),p=providers.get(pid),rr=ret.get(key),fee=fees.get(key),risk=risks.get(key),link=links.get(key);
   // Unknown provider remains an explicit group; never infer provider from a similar name.
   const providerId=pid||'unresolved:'+schemeId;
   const officialRisk=String(risk?.[4]||'');
@@ -271,8 +281,7 @@ function mpfPublicFundDataset() {
   const funds=data.funds.filter(f=>/^MPFA-TABLE-ROW:\d+$/.test(f.fundId||'')&&/^SCH\d+$/.test(f.schemeId||'')&&f.sourceUrl==='https://mfp.mpfa.org.hk/tch/mpp_list.jsp').map(f=>{
    const id=f.fundId.slice('MPFA-TABLE-ROW:'.length),scheme=text(f.scheme,300),name=text(f.name,300),category=text(f.category,300),periods=['1','5','10','inception'];
    const annualized={},cumulative={};for(const p of periods){annualized[p]=number(f.returns?.annualized?.[p]);cumulative[p]=number(f.returns?.cumulative?.[p]);}
-   const sourcedTrustee=/^MPFA-TRUSTEE:[0-9a-f]{24}$/.test(f.providerId||'')&&f.fieldStatus?.provider==='available';
-   return {fundId:f.fundId,fundClassId:'',schemeId:f.schemeId,scheme,providerId:sourcedTrustee?f.providerId:'scheme:'+f.schemeId,provider:sourcedTrustee?text(f.provider,300):'受託人未提供',name,category,referenceDate:data.referenceDate,inceptionDate:mpfDate_(f.inceptionDate)?f.inceptionDate:null,fer:number(f.fer),ferReferenceDate:mpfDate_(f.ferReferenceDate)?f.ferReferenceDate:null,officialRisk:/^[1-7]$/.test(String(f.officialRisk||''))?String(f.officialRisk):null,riskReferenceDate:mpfDate_(f.riskReferenceDate)?f.riskReferenceDate:null,simplifiedRisk:['保守','中性','進取'].includes(f.simplifiedRisk)?f.simplifiedRisk:null,isAia:/^友邦/.test(scheme),sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',fundUrl:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+id,shortTerm:{'1m':number(f.shortTerm?.['1m']),'3m':number(f.shortTerm?.['3m'])},returns:{annualized,cumulative}};
+   return {fundId:f.fundId,fundClassId:'',schemeId:f.schemeId,scheme,providerId:'scheme:'+f.schemeId,provider:'供應商未提供',name,category,referenceDate:data.referenceDate,inceptionDate:mpfDate_(f.inceptionDate)?f.inceptionDate:null,fer:number(f.fer),ferReferenceDate:mpfDate_(f.ferReferenceDate)?f.ferReferenceDate:null,officialRisk:/^[1-7]$/.test(String(f.officialRisk||''))?String(f.officialRisk):null,riskReferenceDate:mpfDate_(f.riskReferenceDate)?f.riskReferenceDate:null,simplifiedRisk:['保守','中性','進取'].includes(f.simplifiedRisk)?f.simplifiedRisk:null,isAia:/^友邦/.test(scheme),sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',fundUrl:'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+id,shortTerm:{'1m':number(f.shortTerm?.['1m']),'3m':number(f.shortTerm?.['3m'])},returns:{annualized,cumulative}};
   });
   if(!funds.length)throw Error('No public source data');
   return {ok:true,dataset:{referenceDate:data.referenceDate,expectedFundCount:funds.length,expectedProviderCount:new Set(funds.map(f=>f.providerId)).size,funds}};
@@ -295,7 +304,8 @@ function mpfAppendOfficialPrices_(parsed) {
  for(const p of parsed.records){
   const name='暫定原文:'+(p.schemeZh||p.schemeEn)+' | '+(p.fundZh||p.fundEn);
   const key=JSON.stringify([name,parsed.month,p.sourceUrl]);if(seen.has(key))continue;seen.add(key);
-  rows.push([name,'','','',parsed.month,'',p.price,'',p.currency||'','','','表頭日期 '+p.headingDate+'；備註 '+p.notes,p.sourceUrl,'原始價格；身份及實際價格日待核實',''].map(mpfPriceCell_));
+  const basis=p.priceBasis==='nav-per-unit'?'NAV':p.priceBasis==='bid-offer'?'買入／賣出':'基礎未提供';
+  rows.push([name,'','','',parsed.month,p.actualPriceDate||'',p.price,'',p.currency||'','','','原始'+basis+'；表頭日期 '+p.headingDate+'；備註 '+p.notes,p.sourceUrl,'原始價格；可比較性及調整待官方依據',''].map(mpfPriceCell_));
  }
  if(!rows.length)return 0;
  const start=tab.getLastRow()+1,needed=start+rows.length-1;
@@ -305,16 +315,30 @@ function mpfAppendOfficialPrices_(parsed) {
  if(check.length!==rows.length||check.some((r,i)=>String(r[0])!==String(rows[i][0])||Number(r[6])!==rows[i][6]))throw Error('Price readback failed');
  return rows.length;
 }
+function mpfPriceWindowMonths_(target) {
+ if(!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(target))throw Error('Invalid price window');
+ const [year,month]=target.split('-').map(Number);
+ return [0,1,2,3].map(offset=>new Date(Date.UTC(year,month-1-offset,1)).toISOString().slice(0,7));
+}
 function mpfUpdateOfficialPrices_() {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
   const target=mpfTarget_(new Date());
   const candidates=mpfDiscoverPriceFiles_(mpfFetchOfficialText_(MPF_PRICE_INDEX));
-  const candidate=candidates.find(x=>x.month===target);
-  if(!candidate)return {ok:false,status:'PENDING',target};
-  const parsed=mpfParsePriceWorkbook_(mpfConvertOfficialPriceFile_(candidate.url),target,candidate.url);
-  const inserted=mpfAppendOfficialPrices_(parsed);
-  return {ok:true,status:'PRICES_IMPORTED',target,inserted,issues:parsed.issues};
+  const byMonth=new Map(candidates.map(c=>[c.month,c]));
+  if(!byMonth.has(target))return {ok:false,status:'PENDING',target};
+  const months=[],issues=[];let inserted=0;
+  for (const month of mpfPriceWindowMonths_(target)) {
+   const candidate=byMonth.get(month);
+   if(!candidate){months.push({month,status:'PENDING'});continue}
+   try{
+    const parsed=mpfParsePriceWorkbook_(mpfConvertOfficialPriceFile_(candidate.url,candidates),month,candidate.url);
+    const n=mpfAppendOfficialPrices_(parsed);inserted+=n;months.push({month,status:'IMPORTED',inserted:n});
+    issues.push(...parsed.issues.map(issue=>({...issue,month})));
+   }catch(e){months.push({month,status:'RETRY'});issues.push({month,code:'PRICE_SOURCE_RETRY',error:String(e.message||e).slice(0,200)})}
+  }
+  const ok=months.every(m=>m.status==='IMPORTED');
+  return {ok,status:ok?'PRICES_IMPORTED':'PRICE_WINDOW_PENDING',target,inserted,months,issues};
  } finally {lock.releaseLock();}
 }
 // Installable trigger calls this private handler; failed checks are retried on
@@ -353,7 +377,7 @@ function mpfParseFundTable_(html) {
  const rowPattern=/<tr\b[^>]*class=["'][^"']*\bwr\b[^"']*["'][^>]*>([\s\S]*?)<\/tr\s*>/gi;
  const records=[],seen=new Set();let match;
  while((match=rowPattern.exec(html))) {
-  const raw=match[1].replace(/<!--[\s\S]*?-->/g,''), cells=[...raw.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td\s*>/gi)].map(x=>x[1]);
+  const raw=match[1], cells=[...raw.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td\s*>/gi)].map(x=>x[1]);
   const id=raw.match(/name=["']sortlist_checkbox["'][^>]*value=["'](\d+)["']/i);
   const scheme=cells[2]?.match(/[?&]schId=(SCH\d+)/i);
   const detail=raw.match(/\bcfid=[\"']\s*(\d+)\s*[\"']/i);
@@ -361,10 +385,8 @@ function mpfParseFundTable_(html) {
   if(seen.has(id[1]))throw Error('Duplicate fund table row');seen.add(id[1]);
   const name=mpfTableText_(cells[3]),schemeName=mpfTableText_(cells[1]);
   if(!name||!schemeName)continue;
-  const risk=mpfTableText_(cells[8]), trustee=mpfTableText_(cells[4]);
-  const trusteeName=mpfTableText_(cells[4]?.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1]||trustee);
-  const trusteeId=trusteeName?'MPFA-TRUSTEE:'+mpfDigest_(trusteeName.normalize('NFKC')).slice(0,24):'';
-  records.push({fundId:'MPFA-TABLE-ROW:'+id[1],fundDetailUrl:detail&&detail[1]===id[1]?'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+detail[1]:null,schemeId:scheme[1],scheme:schemeName,trusteeId,trustee,trusteeName,name,category:mpfTableText_(cells[5]),inception:mpfTableText_(cells[6]),officialRisk:/^[1-7]$/.test(risk)?risk:null,fer:mpfTableNumber_(cells[9]),annualized:[10,11,12,13].map(i=>mpfTableNumber_(cells[i])),cumulative:[14,15,16,17].map(i=>mpfTableNumber_(cells[i]))});
+  const risk=mpfTableText_(cells[8]);
+  records.push({fundId:'MPFA-TABLE-ROW:'+id[1],fundDetailUrl:detail&&detail[1]===id[1]?'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+detail[1]:null,schemeId:scheme[1],scheme:schemeName,name,category:mpfTableText_(cells[5]),inception:mpfTableText_(cells[6]),officialRisk:/^[1-7]$/.test(risk)?risk:null,fer:mpfTableNumber_(cells[9]),annualized:[10,11,12,13].map(i=>mpfTableNumber_(cells[i])),cumulative:[14,15,16,17].map(i=>mpfTableNumber_(cells[i]))});
  }
  if(!records.length)throw Error('No fund table rows');
  return {referenceDate,records};
@@ -387,20 +409,18 @@ function mpfAppendUniqueRows_(name,headers,rows,keyColumns) {
 }
 function mpfImportFundTable_(parsed) {
  const src=MPF_FUND_TABLE,month=parsed.referenceDate.slice(0,7),status='官方資料';
- const providers=new Map(),schemes=new Map(),funds=[],returns=[],fees=[],risks=[],links=[];
+ const schemes=new Map(),funds=[],returns=[],fees=[],risks=[],links=[];
  for(const f of parsed.records){
-  if(f.trusteeId)providers.set(f.trusteeId,[f.trusteeId,f.trustee||f.trusteeName,'','','積金局受託人',src,'']);
-  schemes.set(f.schemeId,[f.schemeId,f.trusteeId||schemes.get(f.schemeId)?.[1]||'',f.scheme,'','','https://www.mpfa.org.hk/tch/public_registers/registered_schemes_cf/fudetail.do?schId='+f.schemeId,src,'']);
+  schemes.set(f.schemeId,[f.schemeId,'',f.scheme,'','','https://www.mpfa.org.hk/tch/public_registers/registered_schemes_cf/fudetail.do?schId='+f.schemeId,src,'']);
   const d=f.inception.match(/^(\d{2})-(\d{2})-(\d{4})$/),date=d?d[3]+'-'+d[2]+'-'+d[1]:'';
-  funds.push([f.fundId,'',f.schemeId,f.trusteeId||'',f.name,'',f.category,mpfDate_(date)?date:'','',status,'']);
+  funds.push([f.fundId,'',f.schemeId,'',f.name,'',f.category,mpfDate_(date)?date:'','',status,'']);
   const a=f.annualized,c=f.cumulative;
-  returns.push([f.fundId,'',f.trusteeId||'',f.schemeId,month,parsed.referenceDate,'','',c[0],a[0],c[1],a[1],c[2],a[2],c[3],a[3],'未提供',src,'']);
-  fees.push([f.fundId,'',f.schemeId,f.trusteeId||'',f.fer,'',src,status,'']);
-  risks.push([f.fundId,'',f.schemeId,f.trusteeId||'',f.officialRisk,'','','','',src,status]);
-  if(f.fundDetailUrl)links.push([f.fundId,'',f.schemeId,f.trusteeId||'','','',f.fundDetailUrl,'官方資料','']);
+  returns.push([f.fundId,'','',f.schemeId,month,parsed.referenceDate,'','',c[0],a[0],c[1],a[1],c[2],a[2],c[3],a[3],'未提供',src,'']);
+  fees.push([f.fundId,'',f.schemeId,'',f.fer,'',src,status,'']);
+  risks.push([f.fundId,'',f.schemeId,'',f.officialRisk,'','','','',src,status]);
+  links.push([f.fundId,'',f.schemeId,'','','',f.fundDetailUrl,'官方資料','']);
  }
  return {
-  providers:mpfAppendUniqueRows_('供應商',['供應商ID','供應商中文名稱','供應商英文名稱','官方網站','狀態','資料來源','更新日期'],[...providers.values()],[0]),
   schemes:mpfAppendUniqueRows_('強積金計劃',['計劃ID','供應商ID','計劃中文名稱','計劃英文名稱','計劃狀態','官方網站','資料來源','更新日期'],[...schemes.values()],[0]),
   funds:mpfAppendUniqueRows_('基金資料',['基金ID','基金類別ID','計劃ID','供應商ID','基金中文名稱','基金英文名稱','基金類別','成立日期','基金貨幣','基金狀態','更新日期'],funds,[0,1,2]),
   returns:mpfAppendUniqueRows_('基金回報',['基金ID','基金類別ID','供應商ID','計劃ID','資料月份','資料截止日期','1個月累積回報','3個月累積回報','1年累積回報','1年年率化回報','5年累積回報','5年年率化回報','10年累積回報','10年年率化回報','成立至今累積回報','成立至今年率化回報','短期回報核實狀態','官方資料來源','核實日期'],returns,[0,1,3,5]),
