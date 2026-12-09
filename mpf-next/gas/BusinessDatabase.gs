@@ -27,17 +27,34 @@ function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
  const x=mpfBusinessNumber_(a[adjusted?7:6]),y=mpfBusinessNumber_(b[adjusted?7:6]);
  return x!==null&&y!==null&&x>0&&y>0?(x/y-1)*100:null;
 }
+// Existing monthly price rows use source scheme/fund names rather than the
+// table identifiers. Resolve unique names in memory without changing Sheet data.
+function mpfMapPriceRows_(prices, fundRows, schemes) {
+ const normalize=v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ');
+ const key=(scheme,fund)=>JSON.stringify([normalize(scheme),normalize(fund)]),index=new Map();
+ for(const row of fundRows){
+  const scheme=schemes.get(String(row[2]||''));if(!scheme||!row[0]||!row[4])continue;
+  const k=key(scheme[2],row[4]),list=index.get(k)||[];list.push(row);index.set(k,list);
+ }
+ return prices.map(row=>{
+  const source=String(row[0]||'');if(!source.startsWith('暫定原文:'))return row;
+  const split=source.slice('暫定原文:'.length).split(' | ');if(split.length!==2)return row;
+  const matches=index.get(key(split[0],split[1]))||[];if(matches.length!==1)return row;
+  const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');return mapped;
+ });
+}
 function mpfBusinessDataset_() {
  const schemes=new Map(mpfBusinessRows_('強積金計劃').map(r=>[String(r[0]),r]));
  const providers=new Map(mpfBusinessRows_('供應商').map(r=>[String(r[0]),r]));
- const prices=mpfBusinessRows_('每月基金價格');
+ const fundRows=mpfBusinessRows_('基金資料');
+ const prices=mpfMapPriceRows_(mpfBusinessRows_('每月基金價格'),fundRows,schemes);
  const returns=mpfBusinessRows_('基金回報'), dates=returns.map(r=>String(r[5]||'')).filter(mpfDate_).sort();
  const referenceDate=dates.at(-1);if(!referenceDate)throw Error('No dated official returns');
  const indexed=(name)=>new Map(mpfBusinessRows_(name).map(r=>[JSON.stringify([String(r[0]),String(r[2]||''),String(r[1]||'')]),r]));
  const fees=indexed('基金費用'),risks=indexed('基金風險'),links=indexed('官方網站');
  const ret=new Map(returns.filter(r=>String(r[5])===referenceDate).map(r=>[JSON.stringify([String(r[0]),String(r[3]||''),String(r[1]||'')]),r]));
  const seen=new Set(),funds=[],issues=[];
- for(const r of mpfBusinessRows_('基金資料')){
+ for(const r of fundRows){
   const fundId=String(r[0]||''),schemeId=String(r[2]||''),fundClassId=String(r[1]||'');const key=JSON.stringify([fundId,schemeId,fundClassId]);
   if(!fundId||!schemeId||!r[4]||seen.has(key)){issues.push({fundId,code:'INVALID_OR_DUPLICATE_IDENTITY'});continue;}seen.add(key);
   const s=schemes.get(schemeId),pid=String(r[3]||s?.[1]||''),p=providers.get(pid),rr=ret.get(key),fee=fees.get(key),risk=risks.get(key),link=links.get(key);

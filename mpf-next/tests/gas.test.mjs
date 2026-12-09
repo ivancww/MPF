@@ -168,3 +168,11 @@ test('compatible raw prices can be compared when no adjustments apply',()=>{
  assert.ok(Math.abs(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1)-10)<1e-9);
  b[9]='';assert.equal(x.ctx.mpfBusinessShortReturn_([a,b],id,'2026-10-31',1),null);
 });
+
+test('source price names map only to one matching scheme and fund',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const schemes=new Map([['s1',['s1','','計劃']]]),fund=['f1','A','s1','','基金'];
+ const row=['暫定原文:計劃 | 基金','','','','2026-10'];
+ const mapped=x.ctx.mpfMapPriceRows_([row],[fund],schemes);assert.equal(mapped[0][0],'f1');assert.equal(mapped[0][1],'A');assert.equal(row[0],'暫定原文:計劃 | 基金');
+ const ambiguous=x.ctx.mpfMapPriceRows_([row],[fund,['f2','B','s1','','基金']],schemes);assert.equal(ambiguous[0][0],row[0]);
+});
