@@ -1,0 +1,3 @@
+# AVA MPF product-owner decision
+
+Use the direct official MPFA → GAS → existing Google Sheet → App workflow. Do not add independent human reviewers, data-certification registries, manual data or publication approval, approval-specific properties or worksheets, or complete-coverage gates. Individual unavailable fields must not prevent display of other available records. Preserve existing private access controls and Admin write permissions. Use comparable prices and account for applicable adjustments; leave an individual result unavailable if it cannot be calculated reliably. Only the Product Owner may change this decision.

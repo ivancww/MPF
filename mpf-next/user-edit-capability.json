@@ -1,0 +1,17 @@
+{
+  "contractVersion": "1.0",
+  "appId": "mpf",
+  "entries": {
+    "frontend": true,
+    "user": true,
+    "admin": true
+  },
+  "userEdit": {
+    "status": "supported",
+    "editableFields": [
+      "home.note",
+      "service.note"
+    ],
+    "userStorage": "App-owned localStorage AVA MPF presentation notes; unsaved draft in tab sessionStorage"
+  }
+}
