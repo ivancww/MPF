@@ -1,10 +1,22 @@
+# Live integration review — 2026-12-09
+
+The Owner reports that the updated GAS editor code was installed and its execution test passed. Independently, the existing deployed endpoint returned HTTP 200 with 451 funds, reference date 2026-10-31, 11 trustee groups and 24 schemes. The endpoint's JSONP form also returned successfully. This confirms the endpoint serves data, but does not establish its deployment version or independently confirm the trigger schedule.
+
+The repository App was run locally in headless Chromium at 1024×768, 390×844 and 768×900. It connected directly to that deployed endpoint and displayed 451 records; fund selection/comparison, unavailable short returns, AIA simulation, advantages, service and the guided flow passed. These are emulated viewport checks, not physical-device tests. A separate mocked-backend regression covered filtering, local User Edit, denied Admin entry, offline shell and a simulated mandatory-update dialog. The automatic-refresh regression now protects an in-progress portfolio and comparison.
+
+Admin remains unavailable in this candidate: the MPF-specific AVA Studio session exchange and authorized write path are not implemented. User Edit covers only the two documented local presentation notes. The existing trigger's live owner, schedule and duplicate count were not independently visible from this environment. Inspect the existing project execution and trigger list without installing another trigger. Owner-reported GAS execution and independent App-to-endpoint tests are distinct.
+
+PR #1 remains Draft. Do not merge or deploy without Owner approval. For source/manifest backup and deployment rollback, use `V3-HANDOFF.md`; its warnings about saved source affecting live triggers still apply.
+
+---
+
 # Existing AVA MPF GAS handoff
 
 Keep the existing independent project, DB and PR #1. Do not replace the legacy production entry, create a new workbook, expose the database, or enable deployment before owner approval.
 
 ## Verified before staged deployment
 
-- The existing private AVA MPF Database has October 31 MPFA returns and 451 fund classes under 24 schemes. Its official price loader completed for July, September and October, 449 raw rows per month. The live V2 endpoint still returns diagnostics rather than the app response.
+- The existing private AVA MPF Database has October 31 MPFA returns and 451 fund classes under 24 schemes. Its official price loader completed for July, September and October, 449 raw rows per month. The live endpoint now returns App data; its deployment version was not independently established.
 - Use `供應商` as the existing data-table name, but these 11 groups are MPFA's **trustees**, not the scheme brands. The separate scheme filter keeps schemes run by the same trustee distinguishable. The workbook's previously blank trustee/link fields were backfilled: `供應商!A2:G12`, `強積金計劃!B2:B25`, and `官方網站!A2:I452`. A future rollback would clear those unchanged backfill ranges only. No historical prices or returns were altered.
 - The October price workbook uses 30 October as its actual quoted price date; the October fund information table uses 31 October as its return reference date. The workbook mixes NAV per unit (note 3a), bid (3b), and offer (3c). It cannot substantiate unrestricted total returns from two workbook prices alone. Display confirmed long returns; leave unsupported 1M/3M values blank rather than replacing them with a price change. In December's first half, November can still be pending.
 - The generated bundle can parse, map and deliver a 451-row official October dataset through an in-memory Apps Script adapter. The draft browser smoke exercise is not proof of authorization, physical device behavior, or a real GAS deployment.
