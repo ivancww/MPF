@@ -57,7 +57,7 @@ function mpfBusinessDataset_() {
  for(const r of fundRows){
   const fundId=String(r[0]||''),schemeId=String(r[2]||''),fundClassId=String(r[1]||'');const key=JSON.stringify([fundId,schemeId,fundClassId]);
   if(!fundId||!schemeId||!r[4]||seen.has(key)){issues.push({fundId,code:'INVALID_OR_DUPLICATE_IDENTITY'});continue;}seen.add(key);
-  const s=schemes.get(schemeId),pid=String(r[3]||s?.[1]||''),p=providers.get(pid),rr=ret.get(key),fee=fees.get(key),risk=risks.get(key),link=links.get(key);
+  const s=schemes.get(schemeId),rr=ret.get(key),pid=String(rr?.[2]||r[3]||s?.[1]||''),p=providers.get(pid),fee=fees.get(key),risk=risks.get(key),link=links.get(key);
   // Unknown provider remains an explicit group; never infer provider from a similar name.
   const providerId=pid||'unresolved:'+schemeId;
   const officialRisk=String(risk?.[4]||'');

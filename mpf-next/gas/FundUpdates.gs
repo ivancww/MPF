@@ -19,7 +19,7 @@ function mpfParseFundTable_(html) {
  const rowPattern=/<tr\b[^>]*class=["'][^"']*\bwr\b[^"']*["'][^>]*>([\s\S]*?)<\/tr\s*>/gi;
  const records=[],seen=new Set();let match;
  while((match=rowPattern.exec(html))) {
-  const raw=match[1], cells=[...raw.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td\s*>/gi)].map(x=>x[1]);
+  const raw=match[1].replace(/<!--[\s\S]*?-->/g,''), cells=[...raw.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td\s*>/gi)].map(x=>x[1]);
   const id=raw.match(/name=["']sortlist_checkbox["'][^>]*value=["'](\d+)["']/i);
   const scheme=cells[2]?.match(/[?&]schId=(SCH\d+)/i);
   const detail=raw.match(/\bcfid=[\"']\s*(\d+)\s*[\"']/i);
@@ -27,8 +27,10 @@ function mpfParseFundTable_(html) {
   if(seen.has(id[1]))throw Error('Duplicate fund table row');seen.add(id[1]);
   const name=mpfTableText_(cells[3]),schemeName=mpfTableText_(cells[1]);
   if(!name||!schemeName)continue;
-  const risk=mpfTableText_(cells[8]);
-  records.push({fundId:'MPFA-TABLE-ROW:'+id[1],fundDetailUrl:detail&&detail[1]===id[1]?'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+detail[1]:null,schemeId:scheme[1],scheme:schemeName,name,category:mpfTableText_(cells[5]),inception:mpfTableText_(cells[6]),officialRisk:/^[1-7]$/.test(risk)?risk:null,fer:mpfTableNumber_(cells[9]),annualized:[10,11,12,13].map(i=>mpfTableNumber_(cells[i])),cumulative:[14,15,16,17].map(i=>mpfTableNumber_(cells[i]))});
+  const risk=mpfTableText_(cells[8]), trustee=mpfTableText_(cells[4]);
+  const trusteeName=mpfTableText_(cells[4]?.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1]||trustee);
+  const trusteeId=trusteeName?'MPFA-TRUSTEE:'+mpfDigest_(trusteeName.normalize('NFKC')).slice(0,24):'';
+  records.push({fundId:'MPFA-TABLE-ROW:'+id[1],fundDetailUrl:detail&&detail[1]===id[1]?'https://mfp.mpfa.org.hk/tch/cf_detail.jsp?cf_id='+detail[1]:null,schemeId:scheme[1],scheme:schemeName,trusteeId,trustee,trusteeName,name,category:mpfTableText_(cells[5]),inception:mpfTableText_(cells[6]),officialRisk:/^[1-7]$/.test(risk)?risk:null,fer:mpfTableNumber_(cells[9]),annualized:[10,11,12,13].map(i=>mpfTableNumber_(cells[i])),cumulative:[14,15,16,17].map(i=>mpfTableNumber_(cells[i]))});
  }
  if(!records.length)throw Error('No fund table rows');
  return {referenceDate,records};
@@ -51,18 +53,20 @@ function mpfAppendUniqueRows_(name,headers,rows,keyColumns) {
 }
 function mpfImportFundTable_(parsed) {
  const src=MPF_FUND_TABLE,month=parsed.referenceDate.slice(0,7),status='官方資料';
- const schemes=new Map(),funds=[],returns=[],fees=[],risks=[],links=[];
+ const providers=new Map(),schemes=new Map(),funds=[],returns=[],fees=[],risks=[],links=[];
  for(const f of parsed.records){
-  schemes.set(f.schemeId,[f.schemeId,'',f.scheme,'','','https://www.mpfa.org.hk/tch/public_registers/registered_schemes_cf/fudetail.do?schId='+f.schemeId,src,'']);
+  if(f.trusteeId)providers.set(f.trusteeId,[f.trusteeId,f.trustee||f.trusteeName,'','','積金局受託人',src,'']);
+  schemes.set(f.schemeId,[f.schemeId,f.trusteeId||schemes.get(f.schemeId)?.[1]||'',f.scheme,'','','https://www.mpfa.org.hk/tch/public_registers/registered_schemes_cf/fudetail.do?schId='+f.schemeId,src,'']);
   const d=f.inception.match(/^(\d{2})-(\d{2})-(\d{4})$/),date=d?d[3]+'-'+d[2]+'-'+d[1]:'';
-  funds.push([f.fundId,'',f.schemeId,'',f.name,'',f.category,mpfDate_(date)?date:'','',status,'']);
+  funds.push([f.fundId,'',f.schemeId,f.trusteeId||'',f.name,'',f.category,mpfDate_(date)?date:'','',status,'']);
   const a=f.annualized,c=f.cumulative;
-  returns.push([f.fundId,'','',f.schemeId,month,parsed.referenceDate,'','',c[0],a[0],c[1],a[1],c[2],a[2],c[3],a[3],'未提供',src,'']);
-  fees.push([f.fundId,'',f.schemeId,'',f.fer,'',src,status,'']);
-  risks.push([f.fundId,'',f.schemeId,'',f.officialRisk,'','','','',src,status]);
-  links.push([f.fundId,'',f.schemeId,'','','',f.fundDetailUrl,'官方資料','']);
+  returns.push([f.fundId,'',f.trusteeId||'',f.schemeId,month,parsed.referenceDate,'','',c[0],a[0],c[1],a[1],c[2],a[2],c[3],a[3],'未提供',src,'']);
+  fees.push([f.fundId,'',f.schemeId,f.trusteeId||'',f.fer,'',src,status,'']);
+  risks.push([f.fundId,'',f.schemeId,f.trusteeId||'',f.officialRisk,'','','','',src,status]);
+  if(f.fundDetailUrl)links.push([f.fundId,'',f.schemeId,f.trusteeId||'','','',f.fundDetailUrl,'官方資料','']);
  }
  return {
+  providers:mpfAppendUniqueRows_('供應商',['供應商ID','供應商中文名稱','供應商英文名稱','官方網站','狀態','資料來源','更新日期'],[...providers.values()],[0]),
   schemes:mpfAppendUniqueRows_('強積金計劃',['計劃ID','供應商ID','計劃中文名稱','計劃英文名稱','計劃狀態','官方網站','資料來源','更新日期'],[...schemes.values()],[0]),
   funds:mpfAppendUniqueRows_('基金資料',['基金ID','基金類別ID','計劃ID','供應商ID','基金中文名稱','基金英文名稱','基金類別','成立日期','基金貨幣','基金狀態','更新日期'],funds,[0,1,2]),
   returns:mpfAppendUniqueRows_('基金回報',['基金ID','基金類別ID','供應商ID','計劃ID','資料月份','資料截止日期','1個月累積回報','3個月累積回報','1年累積回報','1年年率化回報','5年累積回報','5年年率化回報','10年累積回報','10年年率化回報','成立至今累積回報','成立至今年率化回報','短期回報核實狀態','官方資料來源','核實日期'],returns,[0,1,3,5]),

@@ -120,10 +120,10 @@ test('single GAS bundle matches source files',()=>{
 
 test('official table parser preserves unavailable values and rejects duplicate row IDs',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
- const cells=['<input name="sortlist_checkbox" value="1520">','計劃','<a href="https://www.mpfa.org.hk/x?schId=SCH000000000046">x</a>','基金','','股票','01-04-2017','0','4','0.8','1','2','n.a.','4','5','6','n.a.','8'];
- const row='<tr class="wr">'+cells.map(c=>'<td>'+c+'</td>').join('')+'<td><input cfid="1520"></td></tr>'; 
+ const cells=['<input name="sortlist_checkbox" value="1520">','計劃','<a href="https://www.mpfa.org.hk/x?schId=SCH000000000046">x</a>','基金','<div title="官方測試受託人有限公司">測試受託人</div>','股票','01-04-2017','0','4','0.8','1','2','n.a.','4','5','6','n.a.','8'];
+ const row='<tr class="wr">'+cells.map((c,i)=>(i===8?'<!-- <td>999</td> -->':'')+'<td>'+c+'</td>').join('')+'<td><input cfid="1520"></td></tr>'; 
  const html='最新資料截至2026年10月31日'+row;
- const data=x.ctx.mpfParseFundTable_(html);assert.equal(data.referenceDate,'2026-10-31');assert.equal(data.records[0].annualized[2],null);assert.equal(data.records[0].cumulative[3],8);assert.equal(data.records[0].schemeId,'SCH000000000046');
+ const data=x.ctx.mpfParseFundTable_(html);assert.equal(data.referenceDate,'2026-10-31');assert.equal(data.records[0].officialRisk,'4');assert.equal(data.records[0].fer,0.8);assert.equal(data.records[0].trustee,'測試受託人');assert.match(data.records[0].trusteeId,/^MPFA-TRUSTEE:[0-9a-f]{24}$/);assert.equal(data.records[0].annualized[2],null);assert.equal(data.records[0].cumulative[3],8);assert.equal(data.records[0].schemeId,'SCH000000000046');
  assert.throws(()=>x.ctx.mpfParseFundTable_(html+row),/Duplicate/);
 });
 test('monthly update leaves snapshot untouched when source or price is pending',()=>{
