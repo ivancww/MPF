@@ -9,12 +9,15 @@ function mpfDate_(s) { if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s)) r
 function mpfHttps_(u) { return typeof u==='string' && /^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#]|$)/i.test(u) && !/[\s<>"'\\]/.test(u); }
 function mpfMpfaUrl_(u) { return mpfHttps_(u) && /^https:\/\/(?:[a-z0-9-]+\.)*mpfa\.org\.hk(?=\/|$|[?#])/i.test(u); }
 function mpfKey_(f) { return JSON.stringify([f.providerId,f.schemeId,f.fundId,f.fundClassId||'']); }
-// Fail closed if Google does not expose the caller's identity. Deployment must
-// execute as the accessing user and only permit the owner to access it.
+// Privileged editor/administration actions are restricted to the existing
+// spreadsheet owner. Ordinary public-source reads do not call this function.
 function mpfRequireOwner_() {
- const expected=String(mpfProperties_().getProperty('MPF_OWNER_EMAIL')||'').trim().toLowerCase();
+ const id=mpfProperties_().getProperty('MPF_SHEET_ID');
+ if(!id)throw Error('MPF_SHEET_ID is not configured');
  const actual=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
- if(!expected||!actual||expected!==actual) throw Error('PRIVATE_AUTH_REQUIRED');
+ const owner=DriveApp.getFileById(id).getOwner();
+ const expected=String(owner?.getEmail()||'').trim().toLowerCase();
+ if(!expected||!actual||expected!==actual)throw Error('PRIVATE_AUTH_REQUIRED');
 }
 function doGet(e) {
  let body;try { body=mpfPublicFundDataset(); } catch(e) { body={ok:false,code:'DATA_UNAVAILABLE'}; }

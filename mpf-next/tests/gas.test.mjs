@@ -8,7 +8,7 @@ function fixture(){
  let values=new Map([['MPF_SHEET_ID','x']]), tabs={};
  class Sheet{constructor(rows=[['header']]){this.rows=rows}getLastRow(){return this.rows.length}getDataRange(){return {getValues:()=>this.rows.map(r=>r.slice())}}getRange(row,col,numRows,numCols){return {setValues:data=>{for(let i=0;i<numRows;i++)this.rows[row-1+i]=data[i].slice()},getValues:()=>this.rows.slice(row-1,row-1+numRows).map(r=>[r[col-1]??''])}}appendRow(r){this.rows.push(r)}}
  const props={getProperty:k=>values.get(k),setProperty:(k,v)=>values.set(k,v)};
- const ctx=vm.createContext({console,Set,Date,JSON,Number,String,Error,PropertiesService:{getScriptProperties:()=>props},SpreadsheetApp:{openById:()=>({getSheetByName:n=>tabs[n]}),flush(){}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,s)=>[...crypto.createHash(alg).update(s).digest()],formatDate:d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit'}).format(d)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},ContentService:{MimeType:{JSON:'json'},createTextOutput:t=>({text:t,setMimeType(){return this}})}});
+ const ctx=vm.createContext({console,Set,Date,JSON,Number,String,Error,DriveApp:{getFileById:()=>({getOwner:()=>({getEmail:()=> 'owner@example.test'})})},PropertiesService:{getScriptProperties:()=>props},SpreadsheetApp:{openById:()=>({getSheetByName:n=>tabs[n]}),flush(){}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,s)=>[...crypto.createHash(alg).update(s).digest()],formatDate:d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit'}).format(d)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},ContentService:{MimeType:{JSON:'json'},createTextOutput:t=>({text:t,setMimeType(){return this}})}});
  vm.runInContext(code,ctx);
  const date='2026-10-31';let f={providerId:'p1',provider:'測試公司',schemeId:'s1',scheme:'測試計劃',fundId:'f1',name:'測試基金',category:'測試',sourceUrl:'https://mfp.mpfa.org.hk/fund',fundUrl:'https://example.test/fund',referenceDate:date,fer:1,isAia:true,officialRisk:'1',simplifiedRisk:'保守',returns:{annualized:{1:-2,5:null,10:null,inception:5},cumulative:{1:-2,5:null,10:null,inception:10}}};
  let d={referenceDate:date,funds:[f],issues:[]};
@@ -27,14 +27,14 @@ test('private snapshot RPC requires the configured active owner before reading',
  vm.runInContext(fs.readFileSync(new URL('../gas/PrivateRead.gs',import.meta.url),'utf8'),x.ctx);
  let calls=0;x.ctx.mpfReadBusinessSnapshot_=()=>{calls++;return {referenceDate:'2026-10-31',funds:[]}};
  assert.throws(()=>x.ctx.mpfPrivateSnapshot(),/PRIVATE_AUTH_REQUIRED/);assert.equal(calls,0);
- x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');email='other@example.test';
+ email='other@example.test';
  assert.throws(()=>x.ctx.mpfPrivateSnapshot(),/PRIVATE_AUTH_REQUIRED/);assert.equal(calls,0);
  email='OWNER@example.test';x.props.setProperty('MPF_BUSINESS_SNAPSHOT','approved');
  assert.equal(x.ctx.mpfPrivateSnapshot().ok,true);assert.equal(calls,1);
 });
 
 test('private reading uses existing business sheets when no snapshot is present',()=>{
- const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};
  vm.runInContext(fs.readFileSync(new URL('../gas/PrivateRead.gs',import.meta.url),'utf8'),x.ctx);
  let reads=0;x.ctx.mpfBusinessDataset_=()=>{reads++;return {funds:[{name:'existing'}]}};
  assert.equal(x.ctx.mpfPrivateSnapshot().dataset.funds[0].name,'existing');assert.equal(reads,1);
@@ -85,14 +85,14 @@ test('price parser preserves rows without translated names and records the missi
  const result=x.ctx.mpfParsePriceWorkbook_(cells,'2026-10','https://www.mpfa.org.hk/source');assert.equal(result.records.length,1);assert.equal(result.issues[0].code,'MISSING_TRANSLATION');
 });
 test('business snapshot activation follows readback and corruption prevents rollback',()=>{
- const x=fixture();x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
  const rows=[['header']];x.tabs['歷史數據']={getLastRow:()=>rows.length,getMaxRows:()=>1000,getDataRange:()=>({getValues:()=>rows}),getRange:(start,col,count)=>({setValues:values=>values.forEach((v,i)=>rows[start-1+i]=v)})};
  const d={funds:x.d.funds,referenceDate:x.d.referenceDate,issues:[]};const id=x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);assert.equal(rows.length,2);
  x.ctx.mpfSaveBusinessSnapshot_(d);assert.equal(rows.length,2);rows[1][4]=rows[1][4].replace('測試基金','損壞基金');assert.throws(()=>x.ctx.mpfRollbackBusinessSnapshot(id),/digest mismatch/);assert.equal(x.props.getProperty('MPF_BUSINESS_SNAPSHOT'),id);
 });
 
 test('business refresh and rollback reject callers without owner identity',()=>{
- const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'other@example.test'})};x.props.setProperty('MPF_OWNER_EMAIL','owner@example.test');
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'other@example.test'})};
  vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
  assert.throws(()=>x.ctx.mpfRefreshBusinessData(),/PRIVATE_AUTH_REQUIRED/);
  assert.throws(()=>x.ctx.mpfRollbackBusinessSnapshot('x'),/PRIVATE_AUTH_REQUIRED/);
@@ -266,4 +266,41 @@ test('legacy and new trigger executions share one run lease',()=>{
  let next=0;x.ctx.Utilities.getUuid=()=>String(++next);x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfRunAll',getUniqueId:()=> '42'}]};
  let imports=0;x.ctx.mpfRunMonthlyUpdate_=()=>{imports++;assert.equal(x.ctx.mpfDailyUpdate_().status,'ALREADY_RUNNING');return {ok:true,status:'UPDATED'}};
  assert.equal(x.ctx.mpfRunAll({triggerUid:'42'}).status,'UPDATED');assert.equal(imports,1);assert.equal(x.props.getProperty('MPF_UPDATE_LEASE_UNTIL'),'');
+});
+
+test('legacy setup runs once and retains existing mpfRunAll trigger',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};let ran=0,created=0;
+ x.ctx.mpfDailyUpdate_=()=>{ran++;return {ok:true,status:'ALREADY_CURRENT'}};
+ x.ctx.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'mpfRunAll',getUniqueId:()=> '42'}],newTrigger:()=>{created++;throw Error('unexpected')}};
+ const result=x.ctx.mpfSetupAndRun();assert.equal(result.status,'ALREADY_CURRENT');assert.equal(result.trigger.status,'EXISTING');assert.equal(ran,1);assert.equal(created,0);
+});
+test('legacy setup denies non-owner before updates or trigger creation',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'other@example.test'})};let ran=0;x.ctx.mpfDailyUpdate_=()=>{ran++;return {ok:true}};
+ assert.throws(()=>x.ctx.mpfSetupAndRun(),/PRIVATE_AUTH_REQUIRED/);assert.equal(ran,0);
+});
+test('new legacy schedule uses 08:00 HKT when no trigger exists',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};let config={};
+ const builder={timeBased(){return this},everyDays(n){config.days=n;return this},atHour(h){config.hour=h;return this},inTimezone(t){config.zone=t;return this},create(){config.created=true}};
+ x.ctx.ScriptApp={getProjectTriggers:()=>[],newTrigger:name=>{config.name=name;return builder}};
+ assert.equal(x.ctx.mpfInstallDailyUpdate().status,'CREATED');assert.equal(config.name,'mpfRunAll');assert.equal(config.hour,8);assert.equal(config.zone,'Asia/Hong_Kong');assert.equal(config.days,1);
+});
+test('owner check fails closed if Google does not expose a spreadsheet owner',()=>{
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};x.ctx.DriveApp={getFileById:()=>({getOwner:()=>null})};
+ assert.throws(()=>x.ctx.mpfRequireOwner_(),/PRIVATE_AUTH_REQUIRED/);
+});
+
+test('editor owner authorization uses the configured sheet ownership, not an email property',()=>{
+ const x=fixture();x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'OWNER@example.test'})};
+ assert.equal(x.props.getProperty('MPF_OWNER_EMAIL'),undefined);assert.doesNotThrow(()=>x.ctx.mpfRequireOwner_());
+ x.ctx.Session={getActiveUser:()=>({getEmail:()=> ''})};assert.throws(()=>x.ctx.mpfRequireOwner_(),/PRIVATE_AUTH_REQUIRED/);
+});
+
+test('setup retains a daily retry when the initial update fails',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ x.ctx.Session={getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};let installed=0;
+ x.ctx.mpfDailyUpdate_=()=>{throw Error('source failure')};x.ctx.mpfInstallDailyUpdate=()=>{installed++;return {ok:true}};
+ assert.throws(()=>x.ctx.mpfSetupAndRun(),/source failure/);assert.equal(installed,1);
 });

@@ -144,7 +144,18 @@ function mpfInstallDailyUpdate() {
  try {
   const existing=ScriptApp.getProjectTriggers().filter(t=>['mpfRunAll','mpfDailyUpdate_','mpfDailyPriceUpdate_'].includes(t.getHandlerFunction()));
   if(existing.length)return {ok:true,status:existing.some(t=>['mpfRunAll','mpfDailyUpdate_'].includes(t.getHandlerFunction()))?'EXISTING':'PRICE_ONLY',count:existing.length,handlers:existing.map(t=>t.getHandlerFunction())};
-  ScriptApp.newTrigger('mpfRunAll').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Hong_Kong').create();
+  ScriptApp.newTrigger('mpfRunAll').timeBased().everyDays(1).atHour(8).inTimezone('Asia/Hong_Kong').create();
   return {ok:true,status:'CREATED',count:1,handlers:['mpfRunAll']};
  }finally{lock.releaseLock();}
+}
+
+// Compatible editor setup entry point: run the existing update once, then
+// preserve an existing schedule or create one only when no handler exists.
+function mpfSetupAndRun() {
+ mpfRequireOwner_();
+ let result,error;
+ try{result=mpfDailyUpdate_();}catch(e){error=e;}
+ const trigger=mpfInstallDailyUpdate();
+ if(error)throw error;
+ return {ok:result.ok===true,status:result.status,update:result,trigger};
 }
