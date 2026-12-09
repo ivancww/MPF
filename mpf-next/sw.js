@@ -1,7 +1,7 @@
 /* Cache only this App's own shell. A complete newly downloaded shell gets a
    content-addressed cache and becomes current only after all assets are saved. */
 const PREFIX='ava-mpf-shell-', CONTROL='ava-mpf-control';
-const FILES=['./','./index.html','./style.css','./tokens.css','./components.css','./app.mjs','./release.mjs','./core.mjs','./config.mjs','./release.json','./manifest.webmanifest','./icon-192.png','./icon-512.png','./official-data.mjs','./user-edit.mjs'];
+const FILES=['./','./index.html','./style.css','./tokens.css','./components.css','./app.mjs','./release.mjs','./core.mjs','./config.mjs','./release.json','./manifest.webmanifest','./icon-192.png','./icon-512.png','./official-data.mjs','./user-edit.mjs','./admin.mjs','./ava-admin-connector.mjs'];
 let refreshing;
 async function refreshShell(){
  if(refreshing)return refreshing;

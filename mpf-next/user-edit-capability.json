@@ -4,7 +4,7 @@
   "entries": {
     "frontend": true,
     "user": true,
-    "admin": false
+    "admin": true
   },
   "userEdit": {
     "status": "supported",

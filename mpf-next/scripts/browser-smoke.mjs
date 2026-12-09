@@ -39,7 +39,7 @@ assert.ok(all.every(f=>f.fundUrl?.startsWith('https://mfp.mpfa.org.hk/')));
 if(origin==='live public MPFA HTML'){assert.ok(all.length>300);assert.ok(all.filter(f=>f.providerId.startsWith('MPFA-TRUSTEE:')).length/all.length>0.8)}
 else {assert.equal(response.dataset.expectedProviderCount,2);assert.ok(all.every(f=>f.providerId.startsWith('MPFA-TRUSTEE:')));}
 console.log(JSON.stringify({origin,funds:all.length,trustees:response.dataset.expectedProviderCount,referenceDate:response.dataset.referenceDate}));
-const entry=new Set(['index.html','app.mjs','core.mjs','config.mjs','release.mjs','official-data.mjs','private-data.mjs','user-edit.mjs','release.json','manifest.webmanifest','sw.js','tokens.css','components.css','style.css','icon-192.png','icon-512.png']);
+const entry=new Set(['index.html','app.mjs','core.mjs','config.mjs','release.mjs','official-data.mjs','private-data.mjs','user-edit.mjs','admin.mjs','ava-admin-connector.mjs','release.json','manifest.webmanifest','sw.js','tokens.css','components.css','style.css','icon-192.png','icon-512.png']);
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',js:'text/javascript',css:'text/css',png:'image/png',json:'application/json',webmanifest:'application/manifest+json'};
 const rpc='<script>const run={withSuccessHandler:s=>({withFailureHandler:f=>({mpfPublicFundDataset:()=>fetch("/rpc",{cache:"no-store"}).then(r=>r.json()).then(s,f)})})};window.google={script:{run}};</script>';
 const server=createServer(async(req,res)=>{
@@ -122,13 +122,35 @@ try{
     await page.getByRole('button',{name:'放棄修改'}).click();
     await page.getByText('本機測試 <img src=x>',{exact:true}).waitFor();
     await page.goto(base+'/?avaEntry=admin');
-    await page.getByRole('heading',{name:'管理功能尚未啟用'}).waitFor();
+    await page.getByRole('heading',{name:'管理授權未完成'}).waitFor();
     assert.equal(await page.getByRole('button',{name:'儲存修改'}).isVisible(),false);
     assert.equal(methods.includes('POST'),false);
     assert.deepEqual(errors,[]);
     console.log(name+': User Edit/Preview, literal text, Save Local/reload, Cancel and denied Admin PASS');
     await context.close();
   }
+  // Simulated AVA browser-bound session: no live Admin writes are performed.
+  const adminContext=await browser.newContext(),adminPage=await adminContext.newPage();
+  const expiry=new Date(Date.now()+60000).toISOString(), ticket='test-ticket', nonce='test-nonce';
+  await adminContext.addInitScript(({expiry,ticket,nonce})=>{window.name='ava-admin-session-v1:'+JSON.stringify({type:'ava-admin-session-context',appId:'mpf',launchTicket:ticket,launchNonce:nonce,browserProof:'test-browser-proof',expiresAt:expiry,contract:'ava-admin-session-v1'});},{expiry,ticket,nonce});
+  let published={};
+  await adminPage.route('https://script.google.com/macros/**',async route=>{
+   const request=JSON.parse(route.request().postData()||'{}');let body;
+   if(request.action==='exchangeAdminSession')body={success:true,appId:'mpf',contract:'ava-admin-session-v1',adminSessionProof:'test-proof',expiresAt:expiry};
+   else if(request.adminSessionProof!=='test-proof')body={success:false};
+   else if(request.action==='getPresentation')body={success:true,presentation:published};
+   else if(request.action==='publishPresentation'){published=request.changes;body={success:true,presentation:published};}
+   else if(request.action==='refreshFundData')body={success:true,result:{ok:true}};
+   else body={success:false};
+   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+  });
+  await adminPage.goto('http://127.0.0.1:'+server.address().port+'/?avaEntry=admin&avaAdminLaunch='+ticket+'&avaAdminLaunchNonce='+nonce);
+  await adminPage.getByRole('heading',{name:'AVA MPF 管理'}).waitFor();
+  await adminPage.locator('[data-field="home.intro"]').fill('展示內容測試');await adminPage.getByRole('button',{name:'預覽',exact:true}).click();
+  await adminPage.getByText('展示內容測試',{exact:true}).waitFor();await adminPage.getByRole('button',{name:'返回編輯'}).click();
+  await adminPage.getByRole('button',{name:'儲存並發布'}).click();await adminPage.getByText('已儲存並發布。').waitFor();assert.equal(published['home.intro'],'展示內容測試');
+  await adminPage.getByRole('button',{name:'更新基金資料'}).click();await adminPage.getByText('更新完成。').waitFor();
+  await adminContext.close();console.log('Simulated AVA Admin exchange, preview, publish and refresh PASS');
   // A newer release must keep the mandatory-update dialog open on Escape.
   const updateContext=await browser.newContext(), updatePage=await updateContext.newPage();
   await updatePage.route('**/release.json',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'1.0.1',notes:['測試更新']})}));

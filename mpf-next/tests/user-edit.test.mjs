@@ -21,6 +21,6 @@ test('failed write/readback leaves previous local data recoverable',()=>{
 });
 test('capability is honest and mirrors the independent allowlist',()=>{
  const manifest=JSON.parse(fs.readFileSync(new URL('../user-edit-capability.json',import.meta.url),'utf8'));
- assert.deepEqual(manifest.entries,{frontend:true,user:true,admin:false});
+ assert.deepEqual(manifest.entries,{frontend:true,user:true,admin:true});
  assert.deepEqual(manifest.userEdit.editableFields,EDITABLE_FIELDS);
 });

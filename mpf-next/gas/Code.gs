@@ -26,3 +26,9 @@ function doGet(e) {
  if(!/^[A-Za-z_$][\w$]{0,63}$/.test(callback))return mpfJson_({ok:false,code:'INVALID_CALLBACK'});
  return ContentService.createTextOutput(callback+'('+JSON.stringify(body)+');').setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
+
+// Only the app-bound AVA Platform contract can reach privileged operations.
+function doPost(e) {
+ try{const raw=String(e?.postData?.contents||'');if(raw.length>16000)throw Error('REQUEST_TOO_LARGE');return mpfJson_(mpfAdminAction_(JSON.parse(raw)));}
+ catch(_){return mpfJson_({success:false,error:'ADMIN_REQUEST_REJECTED'});}
+}
