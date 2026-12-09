@@ -36,7 +36,8 @@ const response=ctx.mpfPublicFundDataset(), all=response.dataset.funds;
 assert.ok(all.length>=5);
 assert.ok(response.dataset.expectedProviderCount>1);
 assert.ok(all.every(f=>f.fundUrl?.startsWith('https://mfp.mpfa.org.hk/')));
-if(origin==='live public MPFA HTML')assert.ok(all.length>300);
+if(origin==='live public MPFA HTML'){assert.ok(all.length>300);assert.ok(all.filter(f=>f.providerId.startsWith('MPFA-TRUSTEE:')).length/all.length>0.8)}
+else {assert.equal(response.dataset.expectedProviderCount,2);assert.ok(all.every(f=>f.providerId.startsWith('MPFA-TRUSTEE:')));}
 console.log(JSON.stringify({origin,funds:all.length,trustees:response.dataset.expectedProviderCount,referenceDate:response.dataset.referenceDate}));
 const entry=new Set(['index.html','app.mjs','core.mjs','config.mjs','release.mjs','official-data.mjs','private-data.mjs','user-edit.mjs','release.json','manifest.webmanifest','sw.js','tokens.css','components.css','style.css','icon-192.png','icon-512.png']);
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',js:'text/javascript',css:'text/css',png:'image/png',json:'application/json',webmanifest:'application/manifest+json'};
