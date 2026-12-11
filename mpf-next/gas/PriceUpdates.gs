@@ -8,7 +8,8 @@ function mpfAppendOfficialPrices_(parsed) {
  const expected=['基金ID','基金類別ID','計劃ID','供應商ID','資料月份','實際價格日期','原始單位價格','已調整單位價格','貨幣','分派調整','單位調整','價格計算方法','官方來源','核實狀態','更新日期'];
  const existing=tab.getDataRange().getValues();
  if(expected.some((v,i)=>existing[0]?.[i]!==v))throw Error('Unexpected price sheet headers');
- const seen=new Set(existing.slice(1).map(r=>JSON.stringify([String(r[0]),String(r[4]),String(r[12])]))),rows=[];
+ const monthKey=v=>Object.prototype.toString.call(v)==='[object Date]'&&!isNaN(v.getTime())?Utilities.formatDate(v,'Asia/Hong_Kong','yyyy-MM'):String(v??'');
+ const seen=new Set(existing.slice(1).map(r=>JSON.stringify([String(r[0]),monthKey(r[4]),String(r[12])]))),rows=[];
  for(const p of parsed.records){
   const name='暫定原文:'+(p.schemeZh||p.schemeEn)+' | '+(p.fundZh||p.fundEn);
   const key=JSON.stringify([name,parsed.month,p.sourceUrl]);if(seen.has(key))continue;seen.add(key);
