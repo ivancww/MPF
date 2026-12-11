@@ -110,6 +110,7 @@ test('price import is idempotent and preserves unverified price dates',()=>{
  x.tabs['每月基金價格']={getDataRange:()=>({getValues:()=>rows}),getLastRow:()=>rows.length,getMaxRows:()=>100,getRange:(start,col,n)=>({setValues:v=>v.forEach((r,i)=>rows[start-1+i]=r),getValues:()=>rows.slice(start-1,start-1+n)})};
  const parsed={month:'2026-10',records:[{schemeZh:'計劃',fundZh:'基金',price:1.2,headingDate:'2026-10-30',notes:'3a',sourceUrl:'https://www.mpfa.org.hk/file.xls'}]};
  assert.equal(x.ctx.mpfAppendOfficialPrices_(parsed),1);assert.equal(rows[1][5],'');assert.equal(rows[1][7],'');assert.equal(x.ctx.mpfAppendOfficialPrices_(parsed),0);
+ rows[1][4]=new Date('2026-09-30T16:00:00Z');assert.equal(x.ctx.mpfAppendOfficialPrices_(parsed),0,'native Sheet dates must deduplicate against the month string');
 });
 
 test('single GAS bundle matches source files',()=>{
