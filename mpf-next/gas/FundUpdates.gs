@@ -40,7 +40,7 @@ function mpfAppendUniqueRows_(name,headers,rows,keyColumns) {
  const tab=mpfSheet_().getSheetByName(name);if(!tab)throw Error('Missing '+name);
  const existing=tab.getDataRange().getValues();
  if(headers.some((h,i)=>existing[0]?.[i]!==h))throw Error('Unexpected headers: '+name);
- const key=r=>JSON.stringify(keyColumns.map(i=>String(r[i]??'')));
+ const key=r=>JSON.stringify(keyColumns.map(i=>mpfSheetDate_(r[i])));
  const seen=new Set(existing.slice(1).map(key));const append=[];
  for(const row of rows){const k=key(row);if(!seen.has(k)){seen.add(k);append.push(row.map(mpfPriceCell_));}}
  if(!append.length)return 0;
@@ -92,6 +92,7 @@ function mpfRunMonthlyUpdate_() {
   if(props.getProperty('MPF_LAST_COMPLETE_MONTH')===target)return {ok:true,status:'ALREADY_CURRENT',target};
   // If a multi-sheet update is interrupted, the public reader keeps serving
   // the last snapshot until a later retry completes.
+  props.setProperty('MPF_UPDATE_TARGET_MONTH',target);
   props.setProperty('MPF_UPDATE_IN_PROGRESS','1');
   const counts=mpfImportFundTable_(parsed),dataset=mpfBusinessDataset_();
   if(dataset.referenceDate!==parsed.referenceDate)throw Error('Fund dataset reference mismatch');

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {previousMonth,weightedFer,simulate,periodStatus,validateDataset,sortedFunds} from '../core.mjs';
+import {previousMonth,weightedFer,simulate,periodStatus,validateDataset,sortedFunds,simplifiedRisk} from '../core.mjs';
 test('previous month uses Hong Kong time including year boundary',()=>{assert.equal(previousMonth(new Date('2026-01-01T00:01:00Z')),'2025-12');assert.equal(previousMonth(new Date('2026-01-31T16:01:00Z')),'2026-01')});
 test('allocation must total 100 with every fee present',()=>{assert.equal(weightedFer([{weight:25,fer:2},{weight:75,fer:1}]),1.25);assert.equal(weightedFer([{weight:99,fer:1}]),null);assert.equal(weightedFer([{weight:100,fer:null}]),null)});
 test('simulation handles zero return and contributions at month end',()=>{const r=simulate({assets:1000,monthly:100,years:1,gross:0,fee:0});assert.equal(r.value,2200);assert.equal(r.expenses,0);assert.equal(r.principal,2200)});
@@ -21,3 +21,5 @@ test('filter distinguishes an official trustee from each scheme under it',()=>{c
 
 
 test('raw NAV needs affirmative fee and event evidence for every month',async()=>{const {shortReturn}=await import('../core.mjs');const raw={fundKey:'f',fundClassId:'A',currency:'HKD',methodologyId:'raw-nav-no-unit-deduction',sourceUrl:'https://www.mpfa.org.hk',price:100,distributionAdjustment:0,unitAdjustment:0,memberUnitDeductionAdjustment:0};const a={...raw,date:'2026-10-30',price:110},b={...raw,date:'2026-09-30'},c={...raw,date:'2026-08-31'},d={...raw,date:'2026-07-31'};assert.ok(Math.abs(shortReturn(a,b,1)-10)<1e-10);assert.equal(shortReturn(a,{...b,memberUnitDeductionAdjustment:null},1),null);assert.equal(shortReturn(a,d,3,[b]),null);assert.equal(shortReturn(a,d,3,[b,{...c,memberUnitDeductionAdjustment:0.2}]),null);assert.ok(Number.isFinite(shortReturn(a,d,3,[b,c])));});
+
+test('AVA risk groups use official levels only and filter missing levels safely',()=>{const funds=[1,2,3,4,5,6,7,null,0,8,'unknown'].map((officialRisk,i)=>({officialRisk,name:String(i),simplifiedRisk:null}));assert.deepEqual(funds.map(simplifiedRisk),['保守','保守','中性','中性','進取','進取','進取',null,null,null,null]);assert.equal(sortedFunds(funds,{risk:'保守'}).length,2);assert.equal(sortedFunds(funds,{risk:'中性'}).length,2);assert.equal(sortedFunds(funds,{risk:'進取'}).length,3);assert.equal(sortedFunds(funds).length,11);assert.equal(simplifiedRisk({officialRisk:'4'}),'中性');});

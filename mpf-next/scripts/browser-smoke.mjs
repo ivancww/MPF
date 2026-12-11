@@ -154,9 +154,9 @@ try{
   await adminContext.close();console.log('Simulated AVA Admin exchange, preview, publish and refresh PASS');
   // A newer release must keep the mandatory-update dialog open on Escape.
   const updateContext=await browser.newContext(), updatePage=await updateContext.newPage();
-  await updatePage.route('**/release.json',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'1.0.1',notes:['測試更新']})}));
+  await updatePage.route('**/release.json',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'1.0.2',notes:['測試更新']})}));
   await updatePage.goto('http://127.0.0.1:'+server.address().port);
-  await updatePage.getByText('必須更新至 v1.0.1',{exact:true}).waitFor();
+  await updatePage.getByText('必須更新至 v1.0.2',{exact:true}).waitFor();
   await updatePage.keyboard.press('Escape');
   assert.equal(await updatePage.locator('#release-dialog').evaluate(d=>d.open),true);
   await updateContext.close();console.log('Mandatory-update dialog rejects dismissal PASS');

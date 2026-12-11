@@ -4,7 +4,11 @@ function mpfPublicFundDataset() {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
  try {
   const props=mpfProperties_(), updating=props.getProperty('MPF_UPDATE_IN_PROGRESS')==='1'||props.getProperty('MPF_ROLLBACK_ACTIVE')==='1';
-  const data=updating?mpfReadBusinessSnapshot_(props.getProperty('MPF_BUSINESS_SNAPSHOT')):mpfBusinessDataset_();
+  let data;
+  if(updating){
+   try { data=mpfReadBusinessSnapshot_(props.getProperty('MPF_BUSINESS_SNAPSHOT')); }
+   catch(_) { data=mpfBusinessDataset_(props.getProperty('MPF_UPDATE_TARGET_MONTH')||mpfTarget_(new Date())); }
+  } else data=mpfBusinessDataset_();
   const number=x=>Number.isFinite(x)?x:null;
   const text=(x,max)=>typeof x==='string'?x.slice(0,max):'';
   const funds=data.funds.filter(f=>/^MPFA-TABLE-ROW:\d+$/.test(f.fundId||'')&&/^SCH\d+$/.test(f.schemeId||'')&&f.sourceUrl==='https://mfp.mpfa.org.hk/tch/mpp_list.jsp').map(f=>{

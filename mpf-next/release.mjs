@@ -1,4 +1,4 @@
-const VERSION='1.0.0', KEY='ava-mpf-observed-release', PLATFORM_KEY='ava:mpf:observed-release';
+const VERSION='1.0.1', KEY='ava-mpf-observed-release', PLATFORM_KEY='ava:mpf:observed-release';
 function markObserved(){try{localStorage.setItem(KEY,VERSION);localStorage.setItem(PLATFORM_KEY,VERSION)}catch{}}
 export function compareVersions(a,b){if(!/^\d+\.\d+\.\d+$/.test(a)||!/^\d+\.\d+\.\d+$/.test(b))return null;let x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i]?1:-1}return 0}
 function showDialog(title,notes,warning,action,callback){const dialog=document.querySelector('#release-dialog');document.querySelector('#release-title').textContent=title;document.querySelector('#release-notes').textContent=notes.join('　');document.querySelector('#release-warning').textContent=warning;let button=document.querySelector('#release-action');button.textContent=action;button.onclick=callback;if(!dialog.open)dialog.showModal()}
