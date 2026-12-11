@@ -1,6 +1,10 @@
 /* Adapter for the existing business worksheets. No additional workbook or staging tabs.
  * Official long-term fields are retained independently of unresolved price fields.
  */
+function mpfSheetDate_(value) {
+ if(Object.prototype.toString.call(value)==='[object Date]'&&!isNaN(value.getTime()))return Utilities.formatDate(value,'Asia/Hong_Kong','yyyy-MM-dd');
+ return String(value??'');
+}
 function mpfBusinessRows_(name) {
  const tab=mpfSheet_().getSheetByName(name); if(!tab)throw Error('Missing sheet: '+name);
  const rows=tab.getDataRange().getValues();return rows.slice(1).filter(r=>r.some(v=>v!==''&&v!=null));
@@ -50,16 +54,16 @@ function mpfMapPriceRows_(prices, fundRows, schemes) {
   const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');mapped[15]='UNCONFIRMED_PRICE_IDENTITY';return mapped;
  });
 }
-function mpfBusinessDataset_() {
+function mpfBusinessDataset_(beforeMonth) {
  const schemes=new Map(mpfBusinessRows_('強積金計劃').map(r=>[String(r[0]),r]));
  const providers=new Map(mpfBusinessRows_('供應商').map(r=>[String(r[0]),r]));
  const fundRows=mpfBusinessRows_('基金資料');
  const prices=mpfMapPriceRows_(mpfBusinessRows_('每月基金價格'),fundRows,schemes);
- const returns=mpfBusinessRows_('基金回報'), dates=returns.map(r=>String(r[5]||'')).filter(mpfDate_).sort();
+ const returns=mpfBusinessRows_('基金回報'), dates=returns.map(r=>mpfSheetDate_(r[5])).filter(d=>mpfDate_(d)&&(!beforeMonth||d.slice(0,7)<beforeMonth)).sort();
  const referenceDate=dates.at(-1);if(!referenceDate)throw Error('No dated official returns');
  const indexed=(name)=>new Map(mpfBusinessRows_(name).map(r=>[JSON.stringify([String(r[0]),String(r[2]||''),String(r[1]||'')]),r]));
  const fees=indexed('基金費用'),risks=indexed('基金風險'),links=indexed('官方網站');
- const ret=new Map(returns.filter(r=>String(r[5])===referenceDate).map(r=>[JSON.stringify([String(r[0]),String(r[3]||''),String(r[1]||'')]),r]));
+ const ret=new Map(returns.filter(r=>mpfSheetDate_(r[5])===referenceDate).map(r=>[JSON.stringify([String(r[0]),String(r[3]||''),String(r[1]||'')]),r]));
  const seen=new Set(),funds=[],issues=[];
  for(const r of fundRows){
   const fundId=String(r[0]||''),schemeId=String(r[2]||''),fundClassId=String(r[1]||'');const key=JSON.stringify([fundId,schemeId,fundClassId]);

@@ -8,3 +8,6 @@ test('visible preview version, same-origin manifest and release code agree',()=>
  assert.ok(read('index.html').includes('v'+manifest.version));assert.ok(read('release.mjs').includes(`VERSION='${manifest.version}'`));
  let sw=read('sw.js');for(let path of ['release.json','manifest.webmanifest','index.html','app.mjs','core.mjs','release.mjs','config.mjs','icon-192.png','icon-512.png'])assert.ok(sw.includes(`'./${path}'`));
 });
+test('customer pages do not offer a development JSON import',()=>{
+ assert.doesNotMatch(read('app.mjs'),/開發測試：匯入本機 JSON|type="file"|#import-status/);
+});

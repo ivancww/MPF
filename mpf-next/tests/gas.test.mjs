@@ -8,7 +8,7 @@ function fixture(){
  let values=new Map([['MPF_SHEET_ID','x']]), tabs={};
  class Sheet{constructor(rows=[['header']]){this.rows=rows}getLastRow(){return this.rows.length}getDataRange(){return {getValues:()=>this.rows.map(r=>r.slice())}}getRange(row,col,numRows,numCols){return {setValues:data=>{for(let i=0;i<numRows;i++)this.rows[row-1+i]=data[i].slice()},getValues:()=>this.rows.slice(row-1,row-1+numRows).map(r=>[r[col-1]??''])}}appendRow(r){this.rows.push(r)}}
  const props={getProperty:k=>values.get(k),setProperty:(k,v)=>values.set(k,v)};
- const ctx=vm.createContext({console,Set,Date,JSON,Number,String,Error,DriveApp:{getFileById:()=>({getOwner:()=>({getEmail:()=> 'owner@example.test'})})},PropertiesService:{getScriptProperties:()=>props},SpreadsheetApp:{openById:()=>({getSheetByName:n=>tabs[n]}),flush(){}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,s)=>[...crypto.createHash(alg).update(s).digest()],formatDate:d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit'}).format(d)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},ContentService:{MimeType:{JSON:'json'},createTextOutput:t=>({text:t,setMimeType(){return this}})}});
+ const ctx=vm.createContext({console,Set,Date,JSON,Number,String,Error,DriveApp:{getFileById:()=>({getOwner:()=>({getEmail:()=> 'owner@example.test'})})},PropertiesService:{getScriptProperties:()=>props},SpreadsheetApp:{openById:()=>({getSheetByName:n=>tabs[n]}),flush(){}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,s)=>[...crypto.createHash(alg).update(s).digest()],formatDate:(d,tz,pattern)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit',...(pattern==='yyyy-MM-dd'?{day:'2-digit'}:{})}).format(d)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},ContentService:{MimeType:{JSON:'json'},createTextOutput:t=>({text:t,setMimeType(){return this}})}});
  vm.runInContext(code,ctx);
  const date='2026-10-31';let f={providerId:'p1',provider:'測試公司',schemeId:'s1',scheme:'測試計劃',fundId:'f1',name:'測試基金',category:'測試',sourceUrl:'https://mfp.mpfa.org.hk/fund',fundUrl:'https://example.test/fund',referenceDate:date,fer:1,isAia:true,officialRisk:'1',simplifiedRisk:'保守',returns:{annualized:{1:-2,5:null,10:null,inception:5},cumulative:{1:-2,5:null,10:null,inception:10}}};
  let d={referenceDate:date,funds:[f],issues:[]};
@@ -331,4 +331,19 @@ test('presentation save edits only allowlisted settings and reads them back',()=
 test('public POST rejects unknown actions without touching sheets',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/Admin.gs',import.meta.url),'utf8'),x.ctx);
  const response=JSON.parse(x.ctx.doPost({postData:{contents:JSON.stringify({appId:'mpf',action:'deleteFund'})}}).text);assert.equal(response.success,false);
+});
+
+test('Sheet dates select the latest month and duplicate checks normalize date values',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);vm.runInContext(fs.readFileSync(new URL('../gas/FundUpdates.gs',import.meta.url),'utf8'),x.ctx);
+ const sheet=rows=>({getDataRange:()=>({getValues:()=>rows})});
+ x.tabs['強積金計劃']=sheet([['h'],['s1','','計劃']]);x.tabs['供應商']=sheet([['h']]);x.tabs['基金資料']=sheet([['h'],['f1','','s1','','基金','','股票']]);
+ const source='https://mfp.mpfa.org.hk/tch/mpp_list.jsp',oct=['f1','','','s1','2026-10','2026-10-31',null,null,1,1,null,null,null,null,null,null,'',source],nov=['f1','','','s1',new Date('2026-10-31T16:00:00Z'),new Date('2026-11-29T16:00:00Z'),null,null,2,2,null,null,null,null,null,null,'',source];
+ x.tabs['基金回報']=sheet([['h'],oct,nov]);for(const n of ['每月基金價格','基金費用','基金風險','官方網站'])x.tabs[n]=sheet([['h']]);
+ assert.equal(x.ctx.mpfBusinessDataset_().referenceDate,'2026-11-30');assert.equal(x.ctx.mpfBusinessDataset_().funds[0].returns.annualized['1'],2);assert.equal(x.ctx.mpfBusinessDataset_('2026-11').referenceDate,'2026-10-31');
+ x.tabs['dups']=sheet([['id','date'],['a',new Date('2026-11-29T16:00:00Z')]]);assert.equal(x.ctx.mpfAppendUniqueRows_('dups',['id','date'],[['a','2026-11-30']],[0,1]),0);
+});
+test('interrupted first update falls back to prior completed month without a snapshot',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/PublicRead.gs',import.meta.url),'utf8'),x.ctx);x.props.setProperty('MPF_UPDATE_IN_PROGRESS','1');x.ctx.mpfTarget_=()=> '2026-11';x.ctx.mpfReadBusinessSnapshot_=()=>{throw Error('No business snapshot')};
+ let before;x.ctx.mpfBusinessDataset_=month=>{before=month;return {referenceDate:'2026-10-31',funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',scheme:'計劃',name:'基金',category:'股票',sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',returns:{annualized:{},cumulative:{}},shortTerm:{}}]}};
+ assert.equal(x.ctx.mpfPublicFundDataset().dataset.referenceDate,'2026-10-31');assert.equal(before,'2026-11');
 });
