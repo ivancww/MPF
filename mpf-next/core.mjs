@@ -41,8 +41,13 @@ export function validateDataset(d) {
   }
   return [...new Set(problems)];
 }
+// AVA presentation grouping, not an official MPFA three-tier classification.
+export function simplifiedRisk(fund) {
+  const level=String(fund?.officialRisk??'').trim();
+  return /^[1-7]$/.test(level)?(Number(level)<=2?'保守':Number(level)<=4?'中性':'進取'):null;
+}
 export function sortedFunds(funds, {provider='',scheme='',category='',risk='',period='1',type='annualized',sort='return'}={}) {
-  return funds.filter(f=>(!provider||f.providerId===provider)&&(!scheme||f.schemeId===scheme)&&(!category||f.category===category)&&(!risk||f.simplifiedRisk===risk)).slice().sort((a,b)=>{
+  return funds.filter(f=>(!provider||f.providerId===provider)&&(!scheme||f.schemeId===scheme)&&(!category||f.category===category)&&(!risk||simplifiedRisk(f)===risk)).slice().sort((a,b)=>{
     const value=f=>['1m','3m'].includes(period)?(f.shortTerm?.[period]??null):f.returns?.[type]?.[period]; const x=sort==='fer'?a.fer:value(a), y=sort==='fer'?b.fer:value(b);
     if(x==null&&y==null) return a.name.localeCompare(b.name,'zh-HK'); if(x==null)return 1;if(y==null)return -1;
     return sort==='fer'?x-y:y-x;
