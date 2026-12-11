@@ -348,3 +348,14 @@ test('interrupted first update falls back to prior completed month without a sna
  let before;x.ctx.mpfBusinessDataset_=month=>{before=month;return {referenceDate:'2026-10-31',funds:[{fundId:'MPFA-TABLE-ROW:1',schemeId:'SCH1',scheme:'計劃',name:'基金',category:'股票',sourceUrl:'https://mfp.mpfa.org.hk/tch/mpp_list.jsp',returns:{annualized:{},cumulative:{}},shortTerm:{}}]}};
  assert.equal(x.ctx.mpfPublicFundDataset().dataset.referenceDate,'2026-10-31');assert.equal(before,'2026-11');
 });
+
+test('risk level remains available when a later row has no official level',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const sheet=rows=>({getDataRange:()=>({getValues:()=>rows})});
+ x.tabs['強積金計劃']=sheet([['h'],['s1','','計劃']]);x.tabs['供應商']=sheet([['h']]);x.tabs['基金資料']=sheet([['h'],['f1','','s1','','基金','','股票']]);
+ x.tabs['基金回報']=sheet([['h'],['f1','','','s1','2026-11','2026-11-30',,,,,,,,,,,,,'https://mfp.mpfa.org.hk/tch/mpp_list.jsp']]);
+ x.tabs['基金風險']=sheet([['h'],['f1','','s1','',5,'','','2026-09-30','','https://www.bcthk.com/test.pdf'],['f1','','s1','','','','','','https://mfp.mpfa.org.hk/tch/mpp_list.jsp']]);
+ for(const n of ['每月基金價格','基金費用','官方網站'])x.tabs[n]=sheet([['h']]);
+ const d=x.ctx.mpfBusinessDataset_();assert.equal(d.funds[0].officialRisk,'5');assert.equal(d.funds[0].riskReferenceDate,'2026-09-30');
+ x.tabs['基金風險']=sheet([['h'],['f1','','s1','','','','','','https://mfp.mpfa.org.hk/tch/mpp_list.jsp']]);assert.equal(x.ctx.mpfBusinessDataset_().funds[0].officialRisk,'');
+});
