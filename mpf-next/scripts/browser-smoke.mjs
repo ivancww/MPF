@@ -64,7 +64,7 @@ try{
     await page.locator('#next').click();assert.match(await page.locator('#age-error').innerText(),/不能大於/);
     await page.locator('#start').fill('20');await page.locator('#customer-assets').fill('100000');
     assert.match(await page.locator('#timeline').innerText(),/已工作：20 年/);
-    assert.equal(await page.locator('.timeline-worked').getAttribute('style'),'width: 44.44444444444444%;');
+    assert.ok(Math.abs(await page.locator('.timeline-worked').evaluate(e=>parseFloat(e.style.width))-20/45*100)<0.001);
     await page.locator('#next').click();await page.locator('.expectation').first().click();await page.locator('.expectation').first().click();
     assert.equal(await page.locator('.expectation').first().getAttribute('aria-pressed'),'false');await page.locator('#next').click();
     await page.locator('#open-funds').click();await page.locator('.fund').first().waitFor();await page.locator('.fund input[type=checkbox]').first().check();await page.locator('#home').click();
