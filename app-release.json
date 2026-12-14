@@ -1,1 +1,1 @@
-{"appId": "mpf", "version": "1.0.1", "releaseId": "mpf@1.0.1", "published": true, "publishedAt": "2026-12-11", "changes": ["修復官方基金資料載入及更新期間的舊資料回退。", "移除客戶頁面的開發測試匯入。"]}
+{"appId": "mpf", "version": "1.1.0", "releaseId": "mpf@1.1.0", "published": true, "publishedAt": "2026-12-14", "changes": ["新增六階段強積金對話旅程及假設情景比較。"]}

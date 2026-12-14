@@ -1,5 +1,5 @@
 import {createAdminConnector} from './ava-admin-connector.mjs';
-const fields=[['home.intro','首頁介紹'],['service.note','持續服務'],['guide.0','引導：現有受託人'],['guide.1','引導：基金表現'],['guide.2','引導：轉移比較'],['guide.3','引導：AIA 優勢'],['guide.4','引導：持續管理']];
+const fields=[['home.intro','首頁介紹'],['service.note','持續服務'],['guide.0','引導：現有受託人'],['guide.1','引導：基金表現'],['guide.2','引導：轉移比較'],['guide.3','引導：AIA 優勢'],['guide.4','引導：持續管理'],...['多年工作的成果','管理期望','現有安排','潛在差異','AIA 優勢','個人化總結'].map((name,i)=>['journey.'+i,'旅程：'+name])];
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export async function startAdmin({page,endpoint}) {
  const connector=createAdminConnector({appId:'mpf',gasEndpoint:endpoint});

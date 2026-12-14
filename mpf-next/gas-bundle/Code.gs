@@ -551,7 +551,7 @@ function mpfSetupAndRun() {
 // ===== Admin.gs =====
 /* AVA Studio Admin backend. Ordinary official-fund reads remain independent. */
 const MPF_ADMIN_APP='mpf', MPF_ADMIN_CONTRACT='ava-admin-session-v1';
-const MPF_PRESENTATION_FIELDS=['home.intro','service.note','guide.0','guide.1','guide.2','guide.3','guide.4'];
+const MPF_PRESENTATION_FIELDS=['home.intro','service.note','guide.0','guide.1','guide.2','guide.3','guide.4','journey.0','journey.1','journey.2','journey.3','journey.4','journey.5'];
 function mpfAdminPlatform_(payload,operation) {
  const endpoint=String(mpfProperties_().getProperty('AVA_PLATFORM_ADMIN_ENDPOINT')||'');
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint))throw Error('ADMIN_NOT_CONFIGURED');
