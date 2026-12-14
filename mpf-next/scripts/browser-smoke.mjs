@@ -118,7 +118,7 @@ try{
     await context.setOffline(true);
     await page.reload({waitUntil:'domcontentloaded'});
     await page.getByRole('heading',{name:'讓強積金管理更清晰'}).waitFor();
-    await page.locator('#start').click();await page.locator('#age').fill('40');await page.locator('#start').fill('20');await page.locator('#retire').fill('65');await page.locator('#next').click();await page.locator('#next').click();await page.locator('#next').click();await page.locator('#monthly-net').fill('100');await page.locator('#net-a').fill('0');await page.locator('#net-b').fill('-2');assert.match(await page.locator('#net-result').innerText(),/請先輸入資產/);
+    await page.locator('#start').click();await page.locator('#age').fill('40');await page.locator('#start').fill('20');await page.locator('#retire').fill('65');await page.locator('#customer-assets').fill('100000');await page.locator('#next').click();await page.locator('#next').click();await page.locator('#next').click();await page.locator('#monthly-net').fill('100');await page.locator('#net-a').fill('0');await page.locator('#net-b').fill('-2');assert.match(await page.locator('#net-result').innerText(),/HK\$ 130,000/);
     assert.deepEqual(errors,[]);
     console.log(name+': data, filters, compare, unavailable short return, offline shell PASS');
     await context.setOffline(false);
