@@ -1,8 +1,8 @@
 // MPF-owned presentation notes only. This module never reads/writes Official data.
 export const USER_KEY='ava-mpf-user-notes-v1';
 export const DRAFT_KEY='ava-mpf-user-notes-draft-v1';
-export const EDITABLE_FIELDS=Object.freeze(['home.note','service.note']);
-const byField=Object.freeze({'home.note':'強積金介紹補充','service.note':'持續服務補充'});
+export const EDITABLE_FIELDS=Object.freeze(['home.note','service.note',...Array.from({length:6},(_,i)=>'journey.'+i+'.note')]);
+const byField=Object.freeze({'home.note':'強積金介紹補充','service.note':'持續服務補充',...Object.fromEntries(Array.from({length:6},(_,i)=>['journey.'+i+'.note','旅程第 '+(i+1)+' 頁補充']))});
 export const LIMIT=320;
 const allowed=key=>EDITABLE_FIELDS.includes(key);
 const canonical=data=>{

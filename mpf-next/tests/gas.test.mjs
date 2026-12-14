@@ -327,7 +327,7 @@ test('presentation save edits only allowlisted settings and reads them back',()=
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/Admin.gs',import.meta.url),'utf8'),x.ctx);
  const rows=[['設定項目','設定值','說明'],['existing','keep','untouched']];
  x.tabs['系統設定']={getDataRange:()=>({getValues:()=>rows.map(r=>r.slice())}),getMaxRows:()=>100,getRange:(row,col,n,w)=>({setValues:data=>{for(let i=0;i<n;i++){rows[row-1+i]??=[];for(let j=0;j<w;j++)rows[row-1+i][col-1+j]=data[i][j]}},clearContent:()=>{for(let i=0;i<n;i++)for(let j=0;j<w;j++)rows[row-1+i][col-1+j]=''}})};
- const saved=x.ctx.mpfAdminSave_({'home.intro':'hello'});assert.equal(saved['home.intro'],'hello');assert.equal(rows[1][1],'keep');assert.equal(rows[2][0],'MPF_PRESENTATION:home.intro');
+ const saved=x.ctx.mpfAdminSave_({'home.intro':'hello','journey.0':'多年工作的成果'});assert.equal(saved['home.intro'],'hello');assert.equal(saved['journey.0'],'多年工作的成果');assert.equal(rows[1][1],'keep');assert.equal(rows[2][0],'MPF_PRESENTATION:home.intro');
 });
 test('public POST rejects unknown actions without touching sheets',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/Admin.gs',import.meta.url),'utf8'),x.ctx);

@@ -10,7 +10,13 @@
     "status": "supported",
     "editableFields": [
       "home.note",
-      "service.note"
+      "service.note",
+      "journey.0.note",
+      "journey.1.note",
+      "journey.2.note",
+      "journey.3.note",
+      "journey.4.note",
+      "journey.5.note"
     ],
     "userStorage": "App-owned localStorage AVA MPF presentation notes; unsaved draft in tab sessionStorage"
   }

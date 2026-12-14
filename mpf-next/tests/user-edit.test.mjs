@@ -5,10 +5,10 @@ import {readUserNotes,saveUserNotes,USER_KEY,EDITABLE_FIELDS,LIMIT} from '../use
 const mem=()=>{const data=new Map();return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}};
 test('only explicitly owned note fields are persisted and official-looking fields are ignored',()=>{
  const store=mem();store.setItem('official-fixture','untouched');
- const written=saveUserNotes(store,{'home.note':' 純文字 <script> ','service.note':' 持續服務 ',return:5,fee:1,role:'admin',unknown:'ignored'});
- assert.deepEqual(written,{'home.note':'純文字 <script>','service.note':'持續服務'});
+ const written=saveUserNotes(store,{'home.note':' 純文字 <script> ','service.note':' 持續服務 ','journey.0.note':' 新旅程 ',return:5,fee:1,role:'admin',unknown:'ignored'});
+ assert.deepEqual(written,{'home.note':'純文字 <script>','service.note':'持續服務','journey.0.note':'新旅程'});
  assert.deepEqual(readUserNotes(store),written);assert.equal(store.getItem('official-fixture'),'untouched');
- assert.deepEqual(Object.keys(JSON.parse(store.getItem(USER_KEY))),EDITABLE_FIELDS);
+ assert.deepEqual(Object.keys(JSON.parse(store.getItem(USER_KEY))),['home.note','service.note','journey.0.note']);
 });
 test('non-string and oversized notes are not persisted',()=>{const store=mem();assert.deepEqual(saveUserNotes(store,{'home.note':'z'.repeat(LIMIT+1),'service.note':42}),{});});
 test('failed write/readback leaves previous local data recoverable',()=>{
