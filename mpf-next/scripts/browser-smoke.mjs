@@ -118,6 +118,7 @@ try{
     await context.setOffline(true);
     await page.reload({waitUntil:'domcontentloaded'});
     await page.getByRole('heading',{name:'讓強積金管理更清晰'}).waitFor();
+    await page.locator('#start').click();await page.locator('#age').fill('40');await page.locator('#start').fill('20');await page.locator('#retire').fill('65');await page.locator('#next').click();await page.locator('#next').click();await page.locator('#next').click();await page.locator('#monthly-net').fill('100');await page.locator('#net-a').fill('0');await page.locator('#net-b').fill('-2');assert.match(await page.locator('#net-result').innerText(),/請先輸入資產/);
     assert.deepEqual(errors,[]);
     console.log(name+': data, filters, compare, unavailable short return, offline shell PASS');
     await context.setOffline(false);
@@ -127,6 +128,7 @@ try{
     await page.getByText('編輯模式',{exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'返回 AVA'}).isVisible(),true);
     await page.getByLabel('編輯 強積金介紹補充（自訂）').fill('本機測試 <img src=x>');
+    await page.locator('#start').click();await page.getByLabel('編輯 旅程第 1 頁補充（自訂）').fill('旅程本機提示');await page.locator('#home').click();
     await page.getByRole('button',{name:'持續管理服務 →'}).click();
     await page.getByLabel('編輯 持續服務補充（自訂）').fill('跟進提示');
     await page.getByRole('button',{name:'預覽',exact:true}).click();
@@ -141,6 +143,7 @@ try{
     await page.getByText('本機測試 <img src=x>',{exact:true}).waitFor();
     assert.equal(await page.locator('img[src=x]').count(),0);
     assert.equal(await page.getByRole('button',{name:'預覽',exact:true}).isVisible(),false);
+    await page.locator('#start').click();await page.getByText('旅程本機提示',{exact:false}).waitFor();await page.locator('#home').click();
     await page.goto(base+'/?avaEntry=user');
     await page.getByLabel('編輯 強積金介紹補充（自訂）').fill('不保留此修改');
     await page.getByRole('button',{name:'取消修改'}).click();
@@ -174,9 +177,9 @@ try{
   });
   await adminPage.goto('http://127.0.0.1:'+server.address().port+'/?avaEntry=admin&avaAdminLaunch='+ticket+'&avaAdminLaunchNonce='+nonce);
   await adminPage.getByRole('heading',{name:'AVA MPF 管理'}).waitFor();
-  await adminPage.locator('[data-field="home.intro"]').fill('展示內容測試');await adminPage.getByRole('button',{name:'預覽',exact:true}).click();
+  await adminPage.locator('[data-field="home.intro"]').fill('展示內容測試');await adminPage.locator('[data-field="journey.0"]').fill('旅程標題測試');await adminPage.getByRole('button',{name:'預覽',exact:true}).click();
   await adminPage.getByText('展示內容測試',{exact:true}).waitFor();await adminPage.getByRole('button',{name:'返回編輯'}).click();
-  await adminPage.getByRole('button',{name:'儲存並發布'}).click();await adminPage.getByText('已儲存並發布。').waitFor();assert.equal(published['home.intro'],'展示內容測試');
+  await adminPage.getByRole('button',{name:'儲存並發布'}).click();await adminPage.getByText('已儲存並發布。').waitFor();assert.equal(published['home.intro'],'展示內容測試');assert.equal(published['journey.0'],'旅程標題測試');
   await adminPage.getByRole('button',{name:'更新基金資料'}).click();await adminPage.getByText('更新完成。').waitFor();
   await adminContext.close();console.log('Simulated AVA Admin exchange, preview, publish and refresh PASS');
   // A newer release must keep the mandatory-update dialog open on Escape.
@@ -189,4 +192,7 @@ try{
   await updatePage.keyboard.press('Escape');
   assert.equal(await updatePage.locator('#release-dialog').evaluate(d=>d.open),true);
   await updateContext.close();console.log('Mandatory-update dialog rejects dismissal PASS');
+  const platformContext=await browser.newContext(), platformPage=await platformContext.newPage();
+  await platformContext.addInitScript(()=>{localStorage.setItem('ava-mpf-observed-release','1.0.1');localStorage.setItem('ava:mpf:observed-release','1.0.1')});
+  await platformPage.goto('http://127.0.0.1:'+server.address().port);await platformPage.getByRole('heading',{name:'更新通知 v'+currentRelease.version}).waitFor();await platformPage.getByRole('button',{name:'知道了'}).click();assert.equal(await platformPage.evaluate(()=>localStorage.getItem('ava:mpf:observed-release')),currentRelease.version);await platformContext.close();console.log('Platform observed-release notification contract PASS');
 } finally {if(browser)await browser.close();server.close()}
