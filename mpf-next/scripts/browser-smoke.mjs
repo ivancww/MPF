@@ -18,7 +18,7 @@ const ctx=vm.createContext({
 vm.runInContext(bundle,ctx);
 ctx.mpfAppendUniqueRows_=(n,h,rows)=>{tabs.set(n,rows);return rows.length};
 function fixture() {
-  const names=['測試基金甲','測試基金乙','測試基金丙','測試基金丁','測試基金戊'];
+  const names=['北美股票測試基金','測試基金乙','測試基金丙','測試基金丁','測試基金戊'];
   return '最新資料截至2026年10月31日'+names.map((name,i)=>{
     const id=1000+i, scheme='SCH'+(10+Math.floor(i/2)), trustee='測試受託人'+(i<4?'甲':'乙');
     const cells=[`<input name="sortlist_checkbox" value="${id}">`,'測試計劃'+scheme,`<a href="/?schId=${scheme}">資料</a>`,name,`<div title="${trustee}">${trustee}</div>`,'股票','01-04-2017','1,200','4','0.9','1.5','2','n.a.','4','1.5','6','n.a.','8',`<input cfid="${id}">`];
@@ -58,6 +58,33 @@ try{
     const context=await browser.newContext({viewport}), page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:'+server.address().port);
+    // Exercise the six-stage conversation, age validation, state transfer, and reset.
+    await page.locator('#start').click();
+    await page.locator('#age').fill('40');await page.locator('#start').fill('45');await page.locator('#retire').fill('65');
+    await page.locator('#next').click();assert.match(await page.locator('#age-error').innerText(),/不能大於/);
+    await page.locator('#start').fill('20');await page.locator('#customer-assets').fill('100000');
+    assert.match(await page.locator('#timeline').innerText(),/已工作：20 年/);
+    assert.ok(Math.abs(await page.locator('.timeline-worked').evaluate(e=>parseFloat(e.style.width))-20/45*100)<0.001);
+    await page.locator('#next').click();await page.locator('.expectation').first().click();await page.locator('.expectation').first().click();
+    assert.equal(await page.locator('.expectation').first().getAttribute('aria-pressed'),'false');await page.locator('#next').click();
+    await page.locator('#open-funds').click();await page.locator('.fund').first().waitFor();await page.locator('.fund input[type=checkbox]').first().check();await page.locator('#home').click();
+    await page.locator('#next').click();await page.locator('#monthly-net').fill('1000');await page.locator('#net-a').fill('0');await page.locator('#net-b').fill('-2');
+    assert.match(await page.locator('#net-result').innerText(),/HK\$ 400,000/);
+    let width=await page.locator('.comparison-bar span').first().evaluate(e=>parseFloat(e.style.width));assert.equal(width,100);
+    await page.locator('#net-b').fill('3');assert.ok(await page.locator('.comparison-bar span').last().evaluate(e=>parseFloat(e.style.width))===100);
+    await page.locator('#chart-year').fill('10');assert.match(await page.locator('#chart-detail').innerText(),/第 10 年/);
+    await page.locator('#open-transfer').click();assert.equal(await page.locator('#assets').inputValue(),'100000');assert.equal(await page.locator('#monthly').inputValue(),'1000');assert.equal(await page.locator('#years').inputValue(),'25');
+    await page.locator('#gross').fill('7');await page.locator('#mode').selectOption('different');await page.locator('#gross-aia').fill('2');
+    await page.locator('#existing .fund-select').first().selectOption({index:1});await page.locator('#home').click();
+    await page.locator('#open-transfer').click();assert.equal(await page.locator('#gross').inputValue(),'7');assert.equal(await page.locator('#mode').inputValue(),'different');assert.notEqual(await page.locator('#existing .fund-select').first().inputValue(),'');
+    await page.locator('#home').click();await page.locator('#next').click();await page.locator('#next').click();assert.match(await page.locator('#page').innerText(),/距離預計退休/);
+    await page.locator('#prev').click();await page.locator('#prev').click();assert.equal(await page.locator('#net-b').inputValue(),'3');
+    await page.locator('#reset-customer').click();assert.equal(await page.locator('#age').inputValue(),'');assert.equal(await page.locator('#customer-assets').inputValue(),'');
+    await page.locator('#next').click();assert.equal(await page.locator('[aria-pressed=true]').count(),0);await page.locator('#next').click();
+    await page.locator('#open-funds').click();assert.equal(await page.locator('.fund input:checked').count(),0);await page.locator('#home').click();
+    await page.locator('#next').click();assert.equal(await page.locator('#monthly-net').inputValue(),'');assert.equal(await page.locator('#net-a').inputValue(),'');
+    await page.locator('#home').click();await page.locator('#home').click();await page.locator('#home').click();await page.locator('#home').click();
+    console.log(name+': six stages, validation, state, reset and simulations PASS');
     await page.getByRole('button',{name:'基金表現及對比 →'}).click();
     await page.locator('.fund').first().waitFor();
     assert.equal(await page.locator('.fund').count(),all.length);
@@ -70,11 +97,16 @@ try{
     await page.locator('.fund input[type=checkbox]').nth(0).check();
     await page.locator('.fund input[type=checkbox]').nth(1).check();
     await page.locator('#compare').click();
-    assert.equal(await page.locator('#comparison thead tr th, #comparison table tr:first-child th').count(),3);
+    assert.equal(await page.locator('#comparison .compare-grid .fund').count(),2);
     const comparisonRefresh=page.waitForResponse(r=>r.url().endsWith('/rpc'));
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await comparisonRefresh;await page.waitForTimeout(100);
-    assert.equal(await page.locator('#comparison thead tr th, #comparison table tr:first-child th').count(),3);
+    assert.equal(await page.locator('#comparison .compare-grid .fund').count(),2);
+    await page.locator('#clear-filters').click();
+    await page.locator('#fund-search').fill('北美');
+    assert.ok(await page.locator('.fund').count()>0);
+    assert.equal(await page.locator('#selected-funds .chip').count(),2);
+    await page.locator('#clear-filters').click();
     await page.locator('#period').selectOption('1m');
     assert.equal(await page.locator('#type').isDisabled(),true);
     assert.match(await page.locator('.fund .metrics b').first().innerText(),/—/);
@@ -91,6 +123,7 @@ try{
     await context.setOffline(true);
     await page.reload({waitUntil:'domcontentloaded'});
     await page.getByRole('heading',{name:'讓強積金管理更清晰'}).waitFor();
+    await page.locator('#start').click();await page.locator('#age').fill('40');await page.locator('#start').fill('20');await page.locator('#retire').fill('65');await page.locator('#customer-assets').fill('100000');await page.locator('#next').click();await page.locator('#next').click();await page.locator('#next').click();await page.locator('#monthly-net').fill('100');await page.locator('#net-a').fill('0');await page.locator('#net-b').fill('-2');assert.match(await page.locator('#net-result').innerText(),/HK\$ 130,000/);
     assert.deepEqual(errors,[]);
     console.log(name+': data, filters, compare, unavailable short return, offline shell PASS');
     await context.setOffline(false);
@@ -98,8 +131,12 @@ try{
     const methods=[];page.on('request',r=>methods.push(r.method()));
     await page.goto(base+'/?avaEntry=user');
     await page.getByText('編輯模式',{exact:true}).waitFor();
-    assert.equal(await page.getByRole('link',{name:'返回 AVA'}).isVisible(),true);
+    assert.equal(await page.getByRole('link',{name:'← 返回 AVA'}).isVisible(),false);
+    await page.locator('#header-toggle').click();
+    assert.equal(await page.getByRole('link',{name:'← 返回 AVA'}).isVisible(),true);
+    await page.locator('#header-toggle').click();
     await page.getByLabel('編輯 強積金介紹補充（自訂）').fill('本機測試 <img src=x>');
+    await page.locator('#start').click();await page.getByLabel('編輯 旅程第 1 頁補充（自訂）').fill('旅程本機提示');await page.locator('#home').click();
     await page.getByRole('button',{name:'持續管理服務 →'}).click();
     await page.getByLabel('編輯 持續服務補充（自訂）').fill('跟進提示');
     await page.getByRole('button',{name:'預覽',exact:true}).click();
@@ -114,6 +151,7 @@ try{
     await page.getByText('本機測試 <img src=x>',{exact:true}).waitFor();
     assert.equal(await page.locator('img[src=x]').count(),0);
     assert.equal(await page.getByRole('button',{name:'預覽',exact:true}).isVisible(),false);
+    await page.locator('#start').click();await page.getByText('旅程本機提示',{exact:false}).waitFor();await page.locator('#home').click();
     await page.goto(base+'/?avaEntry=user');
     await page.getByLabel('編輯 強積金介紹補充（自訂）').fill('不保留此修改');
     await page.getByRole('button',{name:'取消修改'}).click();
@@ -147,17 +185,22 @@ try{
   });
   await adminPage.goto('http://127.0.0.1:'+server.address().port+'/?avaEntry=admin&avaAdminLaunch='+ticket+'&avaAdminLaunchNonce='+nonce);
   await adminPage.getByRole('heading',{name:'AVA MPF 管理'}).waitFor();
-  await adminPage.locator('[data-field="home.intro"]').fill('展示內容測試');await adminPage.getByRole('button',{name:'預覽',exact:true}).click();
+  await adminPage.locator('[data-field="home.intro"]').fill('展示內容測試');await adminPage.locator('[data-field="journey.0"]').fill('旅程標題測試');await adminPage.getByRole('button',{name:'預覽',exact:true}).click();
   await adminPage.getByText('展示內容測試',{exact:true}).waitFor();await adminPage.getByRole('button',{name:'返回編輯'}).click();
-  await adminPage.getByRole('button',{name:'儲存並發布'}).click();await adminPage.getByText('已儲存並發布。').waitFor();assert.equal(published['home.intro'],'展示內容測試');
+  await adminPage.getByRole('button',{name:'儲存並發布'}).click();await adminPage.getByText('已儲存並發布。').waitFor();assert.equal(published['home.intro'],'展示內容測試');assert.equal(published['journey.0'],'旅程標題測試');
   await adminPage.getByRole('button',{name:'更新基金資料'}).click();await adminPage.getByText('更新完成。').waitFor();
   await adminContext.close();console.log('Simulated AVA Admin exchange, preview, publish and refresh PASS');
   // A newer release must keep the mandatory-update dialog open on Escape.
   const updateContext=await browser.newContext(), updatePage=await updateContext.newPage();
-  await updatePage.route('**/release.json',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'1.0.2',notes:['測試更新']})}));
+  const currentRelease=JSON.parse(await readFile(new URL('release.json',webRoot),'utf8'));
+  const upgrade=currentRelease.version.split('.').map(Number);upgrade[0]++;upgrade[1]=0;upgrade[2]=0;const nextVersion=upgrade.join('.');
+  await updatePage.route('**/release.json',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:nextVersion,notes:['測試更新']})}));
   await updatePage.goto('http://127.0.0.1:'+server.address().port);
-  await updatePage.getByText('必須更新至 v1.0.2',{exact:true}).waitFor();
+  await updatePage.getByText('必須更新至 v'+nextVersion,{exact:true}).waitFor();
   await updatePage.keyboard.press('Escape');
   assert.equal(await updatePage.locator('#release-dialog').evaluate(d=>d.open),true);
   await updateContext.close();console.log('Mandatory-update dialog rejects dismissal PASS');
+  const platformContext=await browser.newContext(), platformPage=await platformContext.newPage();
+  await platformContext.addInitScript(()=>{localStorage.setItem('ava-mpf-observed-release','1.0.1');localStorage.setItem('ava:mpf:observed-release','1.0.1')});
+  await platformPage.goto('http://127.0.0.1:'+server.address().port);await platformPage.getByRole('heading',{name:'更新通知 v'+currentRelease.version}).waitFor();await platformPage.getByRole('button',{name:'知道了'}).click();assert.equal(await platformPage.evaluate(()=>localStorage.getItem('ava:mpf:observed-release')),currentRelease.version);await platformContext.close();console.log('Platform observed-release notification contract PASS');
 } finally {if(browser)await browser.close();server.close()}

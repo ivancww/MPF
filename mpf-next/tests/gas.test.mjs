@@ -327,7 +327,7 @@ test('presentation save edits only allowlisted settings and reads them back',()=
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/Admin.gs',import.meta.url),'utf8'),x.ctx);
  const rows=[['設定項目','設定值','說明'],['existing','keep','untouched']];
  x.tabs['系統設定']={getDataRange:()=>({getValues:()=>rows.map(r=>r.slice())}),getMaxRows:()=>100,getRange:(row,col,n,w)=>({setValues:data=>{for(let i=0;i<n;i++){rows[row-1+i]??=[];for(let j=0;j<w;j++)rows[row-1+i][col-1+j]=data[i][j]}},clearContent:()=>{for(let i=0;i<n;i++)for(let j=0;j<w;j++)rows[row-1+i][col-1+j]=''}})};
- const saved=x.ctx.mpfAdminSave_({'home.intro':'hello'});assert.equal(saved['home.intro'],'hello');assert.equal(rows[1][1],'keep');assert.equal(rows[2][0],'MPF_PRESENTATION:home.intro');
+ const saved=x.ctx.mpfAdminSave_({'home.intro':'hello','journey.0':'多年工作的成果'});assert.equal(saved['home.intro'],'hello');assert.equal(saved['journey.0'],'多年工作的成果');assert.equal(rows[1][1],'keep');assert.equal(rows[2][0],'MPF_PRESENTATION:home.intro');
 });
 test('public POST rejects unknown actions without touching sheets',()=>{
  const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/Admin.gs',import.meta.url),'utf8'),x.ctx);
@@ -358,4 +358,14 @@ test('risk level remains available when a later row has no official level',()=>{
  for(const n of ['每月基金價格','基金費用','官方網站'])x.tabs[n]=sheet([['h']]);
  const d=x.ctx.mpfBusinessDataset_();assert.equal(d.funds[0].officialRisk,'5');assert.equal(d.funds[0].riskReferenceDate,'2026-09-30');
  x.tabs['基金風險']=sheet([['h'],['f1','','s1','','','','','','https://mfp.mpfa.org.hk/tch/mpp_list.jsp']]);assert.equal(x.ctx.mpfBusinessDataset_().funds[0].officialRisk,'');
+});
+
+test('duplicate monthly returns preserve available fields and suppress conflicting values',()=>{
+ const x=fixture();vm.runInContext(fs.readFileSync(new URL('../gas/BusinessDatabase.gs',import.meta.url),'utf8'),x.ctx);
+ const base=['id','','p','scheme','2026-11','2026-11-30','','',1,1,5,5,null,null,-3.54,null,'','https://mfp.mpfa.org.hk/tch/mpp_list.jsp'];
+ const empty=base.slice();empty[14]='';empty[10]=8;
+ const again=base.slice();
+ const row=[...x.ctx.mpfMergeReturnRows_([base,empty,again],'2026-11-30').values()][0];
+ assert.equal(row[8],1);assert.equal(row[14],-3.54);assert.equal(row[10],'');
+ assert.equal(x.ctx.mpfBusinessNumber_('  '),null);
 });
