@@ -1,1 +1,11 @@
-{"appId": "mpf", "version": "1.1.0", "releaseId": "mpf@1.1.0", "published": true, "publishedAt": "2026-12-14", "changes": ["新增六階段強積金對話旅程及假設情景比較。"]}
+{
+  "appId": "mpf",
+  "version": "1.1.1",
+  "releaseId": "mpf@1.1.1",
+  "published": true,
+  "publishedAt": "2026-12-18",
+  "changes": [
+    "收合頂欄並統一返回位置，簡化強積金旅程及組合比較。",
+    "新增基金名稱搜尋及清晰比較結果，修正重複回報欄位處理。"
+  ]
+}

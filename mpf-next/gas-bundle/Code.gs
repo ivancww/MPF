@@ -162,7 +162,7 @@ function mpfBusinessRows_(name) {
  const tab=mpfSheet_().getSheetByName(name); if(!tab)throw Error('Missing sheet: '+name);
  const rows=tab.getDataRange().getValues();return rows.slice(1).filter(r=>r.some(v=>v!==''&&v!=null));
 }
-function mpfBusinessNumber_(value) {if(value===''||value==null||typeof value==='boolean')return null;const n=Number(String(value).replace(/%$/,''));return Number.isFinite(n)?n:null;}
+function mpfBusinessNumber_(value) {if(value==null||typeof value==='boolean'||(typeof value==='string'&&!value.trim()))return null;const n=Number(String(value).replace(/%$/,''));return Number.isFinite(n)?n:null;}
 // A return is available only when both rows explicitly provide a comparable
 // total-return-adjusted price, currency, actual pricing date and source.
 function mpfBusinessShortReturn_(rows, identity, referenceDate, months) {
@@ -207,6 +207,24 @@ function mpfMapPriceRows_(prices, fundRows, schemes) {
   const mapped=row.slice();mapped[0]=String(matches[0][0]);mapped[1]=String(matches[0][1]||'');mapped[2]=String(matches[0][2]||'');mapped[15]='UNCONFIRMED_PRICE_IDENTITY';return mapped;
  });
 }
+// Repeated source rows can occur in the same month. Keep available fields
+// independently, and leave conflicting numeric values unavailable.
+function mpfMergeReturnRows_(rows, referenceDate) {
+ const result=new Map(), conflicts=new Map();
+ for(const row of rows) {
+  if(mpfSheetDate_(row[5])!==referenceDate)continue;
+  const key=JSON.stringify([String(row[0]),String(row[3]||''),String(row[1]||'')]);
+  if(!result.has(key)){result.set(key,row.slice());conflicts.set(key,new Set());continue;}
+  const merged=result.get(key), blocked=conflicts.get(key);
+  for(let i=8;i<=15;i++){
+   const incoming=mpfBusinessNumber_(row[i]),current=mpfBusinessNumber_(merged[i]);
+   if(blocked.has(i)||incoming===null)continue;
+   if(current===null)merged[i]=row[i];
+   else if(current!==incoming){merged[i]='';blocked.add(i);}
+  }
+ }
+ return result;
+}
 function mpfBusinessDataset_(beforeMonth) {
  const schemes=new Map(mpfBusinessRows_('強積金計劃').map(r=>[String(r[0]),r]));
  const providers=new Map(mpfBusinessRows_('供應商').map(r=>[String(r[0]),r]));
@@ -221,7 +239,7 @@ function mpfBusinessDataset_(beforeMonth) {
   const key=JSON.stringify([String(row[0]),String(row[2]||''),String(row[1]||'')]);
   if(/^[1-7]$/.test(String(row[4]||''))||!risks.has(key))risks.set(key,row);
  }
- const ret=new Map(returns.filter(r=>mpfSheetDate_(r[5])===referenceDate).map(r=>[JSON.stringify([String(r[0]),String(r[3]||''),String(r[1]||'')]),r]));
+ const ret=mpfMergeReturnRows_(returns,referenceDate);
  const seen=new Set(),funds=[],issues=[];
  for(const r of fundRows){
   const fundId=String(r[0]||''),schemeId=String(r[2]||''),fundClassId=String(r[1]||'');const key=JSON.stringify([fundId,schemeId,fundClassId]);
