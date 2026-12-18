@@ -18,7 +18,7 @@ const ctx=vm.createContext({
 vm.runInContext(bundle,ctx);
 ctx.mpfAppendUniqueRows_=(n,h,rows)=>{tabs.set(n,rows);return rows.length};
 function fixture() {
-  const names=['測試基金甲','測試基金乙','測試基金丙','測試基金丁','測試基金戊'];
+  const names=['北美股票測試基金','測試基金乙','測試基金丙','測試基金丁','測試基金戊'];
   return '最新資料截至2026年10月31日'+names.map((name,i)=>{
     const id=1000+i, scheme='SCH'+(10+Math.floor(i/2)), trustee='測試受託人'+(i<4?'甲':'乙');
     const cells=[`<input name="sortlist_checkbox" value="${id}">`,'測試計劃'+scheme,`<a href="/?schId=${scheme}">資料</a>`,name,`<div title="${trustee}">${trustee}</div>`,'股票','01-04-2017','1,200','4','0.9','1.5','2','n.a.','4','1.5','6','n.a.','8',`<input cfid="${id}">`];
